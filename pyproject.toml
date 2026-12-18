@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
 agentcore = ["bedrock-agentcore>=1.0"]
 
 [tool.setuptools.packages.find]
@@ -36,3 +36,17 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 markers = ["integration: needs the agentgateway binary (set AGENTGATEWAY_BIN or put it on PATH)"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]  # assert is how pytest checks
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]  # demo passwords in tests
+
+[tool.ruff.lint.isort]
+known-first-party = ["gap", "conftest"]

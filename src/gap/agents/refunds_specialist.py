@@ -17,8 +17,16 @@ from a2a.server.apps import A2AStarletteApplication
 from a2a.server.events import EventQueue
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.tasks import InMemoryTaskStore, TaskUpdater
-from a2a.types import (AgentCapabilities, AgentCard, AgentSkill, DataPart, HTTPAuthSecurityScheme, Part,
-                       SecurityScheme, TextPart)
+from a2a.types import (
+    AgentCapabilities,
+    AgentCard,
+    AgentSkill,
+    DataPart,
+    HTTPAuthSecurityScheme,
+    Part,
+    SecurityScheme,
+    TextPart,
+)
 from a2a.utils import new_agent_text_message
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse

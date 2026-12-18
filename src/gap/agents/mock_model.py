@@ -142,7 +142,8 @@ class ScriptedModel(Model):
             stop = "end_turn"
         else:
             name, args = decision
-            yield {"contentBlockStart": {"start": {"toolUse": {"name": name, "toolUseId": f"tool-{uuid.uuid4().hex[:8]}"}}}}
+            tool_use = {"name": name, "toolUseId": f"tool-{uuid.uuid4().hex[:8]}"}
+            yield {"contentBlockStart": {"start": {"toolUse": tool_use}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": json.dumps(args)}}}}
             yield {"contentBlockStop": {}}
             stop = "tool_use"

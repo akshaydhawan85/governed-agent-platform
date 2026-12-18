@@ -111,7 +111,8 @@ def running(with_gateway: bool = True, timeout: float = 30.0):
             if _port_busy(service.port):
                 raise RuntimeError(f"port {service.port} for {service.name} is already in use")
             log = open(LOCAL / f"{service.name}.log", "w")  # noqa: SIM115 - closed with the process
-            procs.append((service, subprocess.Popen(service.argv, cwd=ROOT, env=env, stdout=log,
+            # argv is built in this module from fixed values, never from user input.
+            procs.append((service, subprocess.Popen(service.argv, cwd=ROOT, env=env, stdout=log,  # noqa: S603
                                                     stderr=subprocess.STDOUT)))
             deadline = time.monotonic() + timeout
             while not _ready(service):
@@ -129,6 +130,10 @@ def running(with_gateway: bool = True, timeout: float = 30.0):
                 proc.kill()
 
 
+def _interrupt(signum, frame) -> None:
+    raise KeyboardInterrupt
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m gap.devstack")
     parser.add_argument("command", choices=["up", "secrets"])
@@ -141,6 +146,7 @@ def main() -> None:
         for name, port in ports.items():
             print(f"  {name:<14} http://127.0.0.1:{port}")
         print("ready. Ctrl-C to stop.")
+        signal.signal(signal.SIGTERM, _interrupt)  # stop the services on `kill` as well as on Ctrl-C
         try:
             signal.pause()
         except KeyboardInterrupt:

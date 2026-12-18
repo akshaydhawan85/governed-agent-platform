@@ -67,7 +67,8 @@ class PolicyEngine:
             if amount > order_total:
                 return Decision(False, f"refund {amount:.2f} exceeds the order total {order_total:.2f}")
             if amount > limit:
-                return Decision(False, f"refund {amount:.2f} exceeds your limit of {limit:.2f}; escalate to a supervisor")
+                return Decision(False,
+                                f"refund {amount:.2f} exceeds your limit of {limit:.2f}; escalate to a supervisor")
             obligations["max_amount"] = limit
 
         return Decision(True, "allowed", obligations)

@@ -70,17 +70,18 @@ def chat(body: ChatRequest, authorization: str | None = Header(default=None)) ->
     try:
         who = verifier().verify(user_token)
     except InvalidToken as exc:
-        raise HTTPException(401, f"invalid token: {exc}", headers={"WWW-Authenticate": 'Bearer error="invalid_token"'})
+        raise HTTPException(401, f"invalid token: {exc}",
+                            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'}) from exc
 
     try:
         gateway_token = exchange_token_sync(user_token, AUD_GATEWAY, CLIENT_ID, read_secret(CLIENT_ID))
     except InvalidToken as exc:
-        raise HTTPException(403, str(exc))
+        raise HTTPException(403, str(exc)) from exc
 
     try:
         out = handle(body.message, user_token, gateway_token)
     except MCPClientInitializationError as exc:  # gateway refused or unreachable (e.g. rate limited)
-        raise HTTPException(503, f"tools unavailable: {exc.__cause__ or exc}")
+        raise HTTPException(503, f"tools unavailable: {exc.__cause__ or exc}") from exc
     return {"user": who.user, "roles": list(who.roles), "region": who.region, **out}
 
 

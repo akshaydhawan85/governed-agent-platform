@@ -16,12 +16,10 @@ Exit code is non-zero if any check fails, so CI can gate on it.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import contextlib
 import json
 import os
 import sys
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
