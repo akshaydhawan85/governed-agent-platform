@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from importlib import resources
 from pathlib import Path
@@ -55,7 +56,11 @@ def audit(event: str, identity: Identity, **fields) -> None:
     """Append one JSON line per decision. Who, via which services, what, and the outcome."""
     record = {"ts": round(time.time(), 3), "event": event, "user": identity.user,
               "via": list(identity.actors), **fields}
+    line = json.dumps(record)
+    if settings.audit_log == "-":
+        print(line, file=sys.stdout, flush=True)
+        return
     path = Path(settings.audit_log)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as fh:
-        fh.write(json.dumps(record) + "\n")
+        fh.write(line + "\n")

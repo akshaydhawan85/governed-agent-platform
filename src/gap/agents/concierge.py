@@ -12,6 +12,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from strands import tool
+from strands.types.exceptions import MCPClientInitializationError
 
 from gap.agents.a2a_client import send_message
 from gap.agents.runtime import run_turn
@@ -39,7 +40,7 @@ def verifier() -> TokenVerifier:
     return _verifier
 
 
-def delegate_refund_tool(gateway_token: str):
+def delegate_refund_tool(agent_token: str):
     @tool
     def delegate_refund(order_id: str, amount: float, reason: str) -> dict:
         """Ask the refunds specialist agent to refund an order.
@@ -49,7 +50,7 @@ def delegate_refund_tool(gateway_token: str):
             amount: Amount to refund.
             reason: Why the customer is owed the refund.
         """
-        result = send_message(f"{settings.gateway_url}/a2a/refunds", gateway_token,
+        result = send_message(settings.refunds_agent_url, agent_token,
                               f"Refund {order_id} ${amount:.2f}. Reason: {reason}",
                               {"order_id": order_id, "amount": amount, "reason": reason})
         return {"status": "error" if "error" in result else "success", "content": [{"json": result}]}
@@ -76,6 +77,18 @@ def chat(body: ChatRequest, authorization: str | None = Header(default=None)) ->
     except InvalidToken as exc:
         raise HTTPException(403, str(exc))
 
-    out = run_turn(body.message, gateway_token, system_prompt=SYSTEM_PROMPT,
-                   extra_tools=[delegate_refund_tool(gateway_token)])
+    try:
+        out = handle(body.message, user_token, gateway_token)
+    except MCPClientInitializationError as exc:  # gateway refused or unreachable (e.g. rate limited)
+        raise HTTPException(503, f"tools unavailable: {exc.__cause__ or exc}")
     return {"user": who.user, "roles": list(who.roles), "region": who.region, **out}
+
+
+def handle(message: str, user_token: str, gateway_token: str) -> dict:
+    """One concierge turn. Shared by the FastAPI app and the AgentCore entrypoint."""
+    agent_token = gateway_token
+    if settings.refunds_agent_audience != AUD_GATEWAY:
+        agent_token = exchange_token_sync(user_token, settings.refunds_agent_audience, CLIENT_ID,
+                                          read_secret(CLIENT_ID))
+    return run_turn(message, gateway_token, system_prompt=SYSTEM_PROMPT,
+                    extra_tools=[delegate_refund_tool(agent_token)])

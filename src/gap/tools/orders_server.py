@@ -12,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from gap.policy import client as policy
-from gap.settings import AUD_ORDERS_MCP
+from gap.settings import AUD_ORDERS_MCP, settings
 from gap.tools.common import JwtVerifier, audit, auth_settings, current_identity, load_orders
 
 PORT = int(os.environ.get("ORDERS_MCP_PORT", "9201"))
@@ -22,7 +22,7 @@ mcp = FastMCP(
     instructions="Look up customer orders. Results are filtered to the regions the caller may see.",
     token_verifier=JwtVerifier(AUD_ORDERS_MCP),
     auth=auth_settings(AUD_ORDERS_MCP, PORT),
-    host="127.0.0.1",
+    host=settings.bind_host,
     port=PORT,
     stateless_http=True,
     # Reached only through the gateway, and every call needs a token for this audience.

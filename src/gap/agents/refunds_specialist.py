@@ -29,7 +29,7 @@ from gap.settings import AUD_GATEWAY, AUD_REFUNDS_AGENT, read_secret, settings
 
 CLIENT_ID = "refunds-specialist"
 PORT = int(os.environ.get("REFUNDS_AGENT_PORT", "9300"))
-PUBLIC_URL = os.environ.get("REFUNDS_AGENT_PUBLIC_URL", f"{settings.gateway_url}/a2a/refunds")
+PUBLIC_URL = os.environ.get("REFUNDS_AGENT_PUBLIC_URL", settings.refunds_agent_url)
 SYSTEM_PROMPT = (
     "You process refund requests. Call request_refund once with the order id, amount and reason, "
     "then report the decision exactly as the tool returned it."
@@ -123,4 +123,4 @@ def create_app():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(create_app(), host="127.0.0.1", port=PORT)
+    uvicorn.run(create_app(), host=settings.bind_host, port=PORT)

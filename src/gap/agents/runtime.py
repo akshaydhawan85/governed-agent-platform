@@ -46,7 +46,7 @@ def run_turn(prompt: str, gateway_token: str, *, system_prompt: str, extra_tools
     The agent only ever sees the tools the gateway lists for this token; the gateway
     filters the list with the same rules it uses to authorize calls.
     """
-    gateway = MCPClient(url=f"{settings.gateway_url}/mcp",
+    gateway = MCPClient(url=settings.mcp_url,
                         headers={"Authorization": f"Bearer {gateway_token}"})
     with gateway:
         mcp_tools = gateway.list_tools_sync()
