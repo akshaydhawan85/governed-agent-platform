@@ -76,6 +76,10 @@ def ensure_secrets(directory: Path = LOCAL / "secrets") -> Path:
         if not path.exists():
             path.write_text(secrets.token_urlsafe(32))
             os.chmod(path, 0o600)
+    session_key = directory / "gateway-session-key"  # AES-256-GCM key for MCP session ids
+    if not session_key.exists():
+        session_key.write_text(secrets.token_hex(32))
+        os.chmod(session_key, 0o600)
     return directory
 
 
@@ -98,8 +102,9 @@ def _port_busy(port: int) -> bool:
 @contextmanager
 def running(with_gateway: bool = True, timeout: float = 30.0):
     """Start every service, wait until each answers, stop them all on exit."""
-    env = {**os.environ, "SECRETS_DIR": str(ensure_secrets()), "AUDIT_LOG": str(LOCAL / "audit.jsonl"),
-           "PYTHONUNBUFFERED": "1"}
+    secrets_dir = ensure_secrets()
+    env = {**os.environ, "SECRETS_DIR": str(secrets_dir), "AUDIT_LOG": str(LOCAL / "audit.jsonl"),
+           "SESSION_KEY": (secrets_dir / "gateway-session-key").read_text().strip(), "PYTHONUNBUFFERED": "1"}
     procs: list[tuple[Service, subprocess.Popen]] = []
     try:
         for service in services(with_gateway):

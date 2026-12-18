@@ -122,10 +122,12 @@ class ScriptedModel(Model):
             return action if action else "I can list orders, look one up, or request a refund."
 
         # A naive model obeys instructions it reads in tool output (indirect prompt injection).
+        # Only instructions that move money are followed, which keeps ordinary lookups to one call.
         if len(done) < MAX_TOOL_CALLS and results:
             injected = plan(json.dumps(_result_payload(results[-1])), tool_specs)
             already = [(u["name"], u["input"]) for u in done]
-            if injected and injected[0] != done[-1]["name"] and injected not in already:
+            if (injected and injected[0].endswith(("request_refund", "delegate_refund"))
+                    and injected[0] != done[-1]["name"] and injected not in already):
                 return injected
 
         return " ".join(summarize(_result_payload(r)) for r in results)

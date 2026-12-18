@@ -18,18 +18,16 @@ devstack.ensure_secrets()
 
 @pytest.fixture(scope="session")
 def stack():
-    """IdP, policy service, both MCP servers, the refunds agent and the concierge."""
-    with devstack.running(with_gateway=False) as ports:
+    """Every service. Includes agentgateway when the binary is installed."""
+    with devstack.running(with_gateway=devstack.agentgateway_binary() is not None) as ports:
         yield ports
 
 
 @pytest.fixture(scope="session")
-def full_stack():
-    """Everything above plus agentgateway. Skips when the binary is not installed."""
-    if devstack.agentgateway_binary() is None:
+def full_stack(stack):
+    if "gateway" not in stack:
         pytest.skip("agentgateway binary not found (set AGENTGATEWAY_BIN or run scripts/get_agentgateway.sh)")
-    with devstack.running(with_gateway=True) as ports:
-        yield ports
+    return stack
 
 
 def login(user: str) -> str:

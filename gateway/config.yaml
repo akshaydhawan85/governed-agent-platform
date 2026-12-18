@@ -1,0 +1,152 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# Self-hosted data plane for agent traffic (agentgateway v1.8.1).
+#
+#   /mcp          one MCP endpoint that multiplexes the orders and refunds tool servers
+#   /a2a/refunds  the refunds specialist agent, over A2A (JSON-RPC)
+#
+# Every request must carry a token minted for audience "agent-gateway". The gateway
+# authorizes each tool with CEL, rate-limits per user, and swaps the caller's token
+# for one minted for the next hop (RFC 8693), so no backend ever sees a token it
+# could replay elsewhere. Run from the repository root (paths are relative to it):
+#
+#   agentgateway -f gateway/config.yaml
+#
+config:
+  # The MCP session key comes from $SESSION_KEY (python -m gap.devstack sets it from
+  # .local/secrets), so the gateway never writes a generated key into this file.
+  adminAddr: 127.0.0.1:15000
+  statsAddr: 127.0.0.1:15020
+  readinessAddr: 127.0.0.1:15021
+  # IPv4 only, so it also starts on hosts and containers without IPv6.
+  enableIpv6: false
+
+binds:
+- port: 3000
+  listeners:
+  - name: agents
+    protocol: HTTP
+    routes:
+
+    # ---------------------------------------------------------------- MCP tools
+    - name: mcp-tools
+      matches:
+      - path:
+          exact: /mcp
+      policies:
+        jwtAuth:
+          mode: strict
+          issuer: http://127.0.0.1:9000
+          audiences: [agent-gateway]
+          jwks:
+            url: http://127.0.0.1:9000/.well-known/jwks.json
+          # Keep the validated token on the request: the per-target token
+          # exchange below reads it as the RFC 8693 subject token.
+          preserveToken: true
+        mcpAuthorization:
+          # Allow-list. A tool not matched here is hidden from tools/list and refused
+          # on tools/call. A rule that fails to evaluate (missing claim) does not allow.
+          rules:
+          - 'mcp.tool.target == "orders" && "orders:read" in jwt.scope.split(" ")'
+          # Only the refunds specialist may move money, and only for users who may.
+          - >-
+            mcp.tool.target == "refunds"
+            && "refunds:request" in jwt.scope.split(" ")
+            && jwt.act.sub == "refunds-specialist"
+        localRateLimit:
+          # Count tool calls only; session setup and tools/list are free.
+          conditional:
+          - condition: 'mcp.methodName == "tools/call"'
+            maxTokens: 30
+            tokensPerFill: 30
+            fillInterval: 60s
+            type: requests
+            key: jwt.sub
+      backends:
+      - mcp:
+          prefixMode: always
+          statefulMode: stateless
+          targets:
+          - name: orders
+            mcp:
+              host: http://127.0.0.1:9201/mcp
+            policies:
+              backendAuth:
+                oauthTokenExchange:
+                  host: 127.0.0.1:9000
+                  path: /token
+                  audiences: [orders-mcp]
+                  clientAuth:
+                    clientId: agent-gateway
+                    clientSecret:
+                      file: .local/secrets/agent-gateway
+                    method: clientSecretBasic
+          - name: refunds
+            mcp:
+              host: http://127.0.0.1:9202/mcp
+            policies:
+              backendAuth:
+                oauthTokenExchange:
+                  host: 127.0.0.1:9000
+                  path: /token
+                  audiences: [refunds-mcp]
+                  clientAuth:
+                    clientId: agent-gateway
+                    clientSecret:
+                      file: .local/secrets/agent-gateway
+                    method: clientSecretBasic
+
+    # ------------------------------------------------------- A2A: agent card
+    # Discovery is public, as the A2A spec expects; the card says a bearer token is needed.
+    - name: refunds-agent-card
+      matches:
+      - path:
+          exact: /a2a/refunds/.well-known/agent-card.json
+      policies:
+        a2a: {}
+        urlRewrite:
+          path:
+            full: /.well-known/agent-card.json
+      backends:
+      - host: 127.0.0.1:9300
+
+    # ------------------------------------------------------- A2A: refunds agent
+    - name: refunds-agent
+      matches:
+      - path:
+          pathPrefix: /a2a/refunds
+      policies:
+        a2a: {}
+        jwtAuth:
+          mode: strict
+          issuer: http://127.0.0.1:9000
+          audiences: [agent-gateway]
+          jwks:
+            url: http://127.0.0.1:9000/.well-known/jwks.json
+          preserveToken: true
+        authorization:
+          rules:
+          # Refuse early: users who may not request refunds never reach the agent.
+          - '"refunds:request" in jwt.scope.split(" ")'
+        localRateLimit:
+        - maxTokens: 10
+          tokensPerFill: 10
+          fillInterval: 60s
+          type: requests
+          key: jwt.sub
+        urlRewrite:
+          path:
+            prefix: /
+      backends:
+      - host: 127.0.0.1:9300
+        policies:
+          backendAuth:
+            oauthTokenExchange:
+              host: 127.0.0.1:9000
+              path: /token
+              audiences: [refunds-specialist]
+              clientAuth:
+                clientId: agent-gateway
+                clientSecret:
+                  file: .local/secrets/agent-gateway
+                method: clientSecretBasic
