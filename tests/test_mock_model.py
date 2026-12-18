@@ -17,8 +17,14 @@ def test_refund_takes_the_order_and_amount_after_the_word_refund():
     assert (args["order_id"], args["amount"]) == ("ORD-2002", 800.0)
 
 
-def test_specialist_prefers_the_refund_tool_itself():
-    tools = TOOLS + [{"name": "refunds_request_refund"}]
+def test_delegates_even_when_the_refund_tool_is_listed():
+    # AgentCore Gateway without a Cedar policy lists every target's tools to the concierge.
+    tools = TOOLS + [{"name": "refunds___request_refund"}]
+    assert plan("refund ORD-1001 $20", tools)[0] == "delegate_refund"
+
+
+def test_specialist_calls_the_refund_tool():
+    tools = [{"name": "orders_get_order"}, {"name": "refunds_request_refund"}]
     assert plan("refund ORD-1001 $20", tools)[0] == "refunds_request_refund"
 
 

@@ -62,7 +62,9 @@ def plan(text: str, tool_specs: list[dict] | None) -> tuple[str, dict] | None:
         tail = text[lowered.index("refund"):]
         order = ORDER_ID.search(tail) or order
         amount = AMOUNT.search(tail) or AMOUNT.search(text)
-        tool = _find_tool(tool_specs, "request_refund") or _find_tool(tool_specs, "delegate_refund")
+        # Hand off to the refunds specialist when that is an option, as the concierge's
+        # prompt asks; only the specialist itself calls the refund tool.
+        tool = _find_tool(tool_specs, "delegate_refund") or _find_tool(tool_specs, "request_refund")
         if tool and amount:
             value = float(amount.group(1) or amount.group(2))
             return tool, {"order_id": order.group(0).upper(), "amount": value, "reason": text.strip()[:200]}
