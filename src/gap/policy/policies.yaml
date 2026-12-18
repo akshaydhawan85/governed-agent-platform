@@ -1,0 +1,19 @@
+# Fine-grained, data-aware rules. The gateway decides *which tools* a caller
+# may use; this file decides *which rows* and *how much*. Anything not listed
+# is denied.
+#
+# regions: "own" limits a user to orders in their own region; "all" does not.
+# max_amount: the largest refund this role may issue without escalation.
+
+roles:
+  support_agent:
+    orders.read:      { regions: own }
+    refunds.request:  { regions: own, max_amount: 100 }
+  supervisor:
+    orders.read:      { regions: own }
+    refunds.request:  { regions: own, max_amount: 1000 }
+  auditor:
+    orders.read:      { regions: all }
+
+# Refunds are only allowed on orders in one of these states.
+refundable_statuses: [delivered, returned]

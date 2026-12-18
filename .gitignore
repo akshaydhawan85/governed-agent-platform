@@ -1,0 +1,24 @@
+# Local state: generated client secrets, audit log, service logs
+.local/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+dist/
+build/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+
+# Gateway binary downloaded by scripts/get_agentgateway.sh
+bin/
