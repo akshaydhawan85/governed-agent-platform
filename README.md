@@ -130,7 +130,7 @@ Both paths use the same images, tokens, audiences and policy. See [ADR 0001](doc
 
 ## Design notes
 
-[Architecture](docs/architecture.md) · [Threat model](docs/threat-model.md) · Decisions: [two gateways](docs/adr/0001-agentgateway-and-agentcore.md), [token exchange on every hop](docs/adr/0002-identity-propagation-token-exchange.md), [policy outside the model](docs/adr/0003-policy-outside-the-agent.md)
+[Architecture](docs/architecture.md) · [Threat model](docs/threat-model.md) · [Governance mapping](docs/governance-mapping.md) (OWASP LLM Top 10, NIST AI RMF, EU AI Act) · Decisions: [two gateways](docs/adr/0001-agentgateway-and-agentcore.md), [token exchange on every hop](docs/adr/0002-identity-propagation-token-exchange.md), [policy outside the model](docs/adr/0003-policy-outside-the-agent.md)
 
 ## Repository layout
 
