@@ -34,4 +34,5 @@ gap = ["policy/policies.yaml", "tools/orders.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
 markers = ["integration: needs the agentgateway binary (set AGENTGATEWAY_BIN or put it on PATH)"]
