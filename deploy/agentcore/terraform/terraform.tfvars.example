@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Example values for Amazon Cognito;
+# any OAuth server that supports RFC 8693 token exchange works.
+region             = "us-west-2"
+image_tag          = "v0.1.0"
+oidc_discovery_url = "https://cognito-idp.us-west-2.amazonaws.com/<user-pool-id>/.well-known/openid-configuration"
+issuer             = "https://cognito-idp.us-west-2.amazonaws.com/<user-pool-id>"
+jwks_url           = "https://cognito-idp.us-west-2.amazonaws.com/<user-pool-id>/.well-known/jwks.json"
+token_url          = "https://<your-domain>.auth.us-west-2.amazoncognito.com/oauth2/token"
+model_provider     = "bedrock"
+# gateway_client_secret is ephemeral: pass it as TF_VAR_gateway_client_secret, never in this file.
