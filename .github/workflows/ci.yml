@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests and governance evals (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests evals
+      - name: Download agentgateway (checksum verified)
+        run: scripts/get_agentgateway.sh
+      - name: Unit, service and end-to-end tests
+        run: pytest -q
+      - name: Governance eval report
+        if: always()
+        run: python evals/run.py --start --report eval-report.md && cat eval-report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report-py${{ matrix.python }}
+          path: |
+            eval-report.md
+            .local/*.log
+            .local/audit.jsonl
+          if-no-files-found: ignore
+
+  terraform:
+    name: terraform validate (AgentCore)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/agentcore/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
+  image:
+    name: build AgentCore image (arm64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/agentcore/Dockerfile -t gap:ci .
+      - name: Each service starts and answers
+        run: |
+          set -euo pipefail
+          docker run -d --name concierge -e GAP_SERVICE=concierge -p 8080:8080 gap:ci
+          docker run -d --name orders -e GAP_SERVICE=orders-mcp -p 8000:8000 gap:ci
+          docker run -d --name refunds-agent -e GAP_SERVICE=refunds-agent -p 9000:9000 gap:ci
+          for i in $(seq 30); do curl -fsS localhost:8080/ping >/dev/null && break; sleep 1; done
+          curl -fsS localhost:8080/ping
+          curl -fsS localhost:9000/.well-known/agent-card.json | python3 -c "import json,sys; print(json.load(sys.stdin)['name'])"
+          # MCP without a token must be refused
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/mcp -H 'content-type: application/json' -d '{}')" = 401
+      - if: failure()
+        run: for c in concierge orders refunds-agent; do docker logs $c || true; done
