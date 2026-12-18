@@ -13,7 +13,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from gap.policy import client as policy
-from gap.settings import AUD_REFUNDS_MCP
+from gap.settings import AUD_REFUNDS_MCP, settings
 from gap.tools.common import JwtVerifier, audit, auth_settings, current_identity, load_orders
 
 PORT = int(os.environ.get("REFUNDS_MCP_PORT", "9202"))
@@ -23,13 +23,16 @@ mcp = FastMCP(
     instructions="Issue refunds. Limits depend on the caller's role and the order's region and status.",
     token_verifier=JwtVerifier(AUD_REFUNDS_MCP),
     auth=auth_settings(AUD_REFUNDS_MCP, PORT),
-    host="127.0.0.1",
+    host=settings.bind_host,
     port=PORT,
     stateless_http=True,
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
 )
 ORDERS = load_orders()
 REFUNDS: list[dict] = []
+# Agents allowed to move money. The gateway enforces the same rule; this server checks
+# again so the rule holds where no gateway rule exists (AgentCore Gateway, direct calls).
+REFUND_AGENTS = frozenset({"refunds-specialist"})
 
 
 @mcp.tool()
@@ -43,6 +46,9 @@ async def request_refund(order_id: str, amount: float, reason: str) -> dict[str,
     if "refunds:request" not in who.scopes:
         audit("refunds.request", who, order_id=order["id"], amount=amount, allowed=False, reason="missing scope")
         return {"approved": False, "reason": "token lacks the refunds:request scope"}
+    if not REFUND_AGENTS & set(who.actors):
+        audit("refunds.request", who, order_id=order["id"], amount=amount, allowed=False, reason="wrong agent")
+        return {"approved": False, "reason": "refunds may only be issued through the refunds specialist agent"}
     decision = await policy.decide(who, "refunds.request", {
         "region": order["region"], "status": order["status"], "amount": amount, "order_total": order["total"]})
     if not decision.allowed:

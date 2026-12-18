@@ -14,6 +14,14 @@ def tool_token(user: str, audience: str) -> str:
     return exchange(gateway, audience, "agent-gateway")
 
 
+def refund_token(user: str) -> str:
+    """The refund chain: concierge -> gateway -> refunds specialist -> gateway -> refunds tool."""
+    gateway = exchange(login(user), "agent-gateway", "support-concierge")
+    specialist = exchange(gateway, "refunds-specialist", "agent-gateway")
+    gateway_again = exchange(specialist, "agent-gateway", "refunds-specialist")
+    return exchange(gateway_again, "refunds-mcp", "agent-gateway")
+
+
 async def call(port: int, token: str, tool: str, **args) -> dict:
     async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http, \
             streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http) as (read, write, _), \
@@ -60,20 +68,24 @@ def test_no_token_is_rejected(stack):
     ("bob", "ORD-2002", 500, True, None),
 ])
 async def test_refund_limits(stack, user, order, amount, approved, reason):
-    out = await call(9202, tool_token(user, "refunds-mcp"), "request_refund",
-                     order_id=order, amount=amount, reason="test")
+    out = await call(9202, refund_token(user), "request_refund", order_id=order, amount=amount, reason="test")
     assert out["approved"] is approved
     if approved:
         assert out["refund"]["issued_by"] == user
-        assert out["refund"]["via"] == ["agent-gateway", "support-concierge"]
+        assert out["refund"]["via"] == ["agent-gateway", "refunds-specialist", "agent-gateway", "support-concierge"]
     else:
         assert reason in out["reason"]
 
 
 async def test_refund_needs_the_scope(stack):
-    out = await call(9202, tool_token("carol", "refunds-mcp"), "request_refund",
-                     order_id="ORD-1001", amount=5, reason="test")
+    out = await call(9202, refund_token("carol"), "request_refund", order_id="ORD-1001", amount=5, reason="test")
     assert out["approved"] is False and "scope" in out["reason"]
+
+
+async def test_refund_must_come_through_the_specialist(stack):
+    out = await call(9202, tool_token("alice", "refunds-mcp"), "request_refund",
+                     order_id="ORD-1001", amount=5, reason="test")
+    assert out["approved"] is False and "refunds specialist" in out["reason"]
 
 
 def test_specialist_rejects_unauthenticated_calls_but_publishes_its_card(stack):
