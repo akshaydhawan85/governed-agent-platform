@@ -1,5 +1,9 @@
+import socket
+
 import pytest
 
+from gap.identity.tokens import Identity
+from gap.policy import client
 from gap.policy.engine import PolicyEngine
 
 ALICE = {"user": "alice", "roles": ["support_agent"], "region": "EU"}
@@ -51,3 +55,13 @@ def test_refund_rules(engine, subject, resource, allowed, reason):
     d = engine.decide(subject, "refunds.request", resource)
     assert d.allowed is allowed
     assert reason in d.reason
+
+
+async def test_client_denies_when_the_policy_service_is_down():
+    with socket.socket() as s:  # a port with nothing listening on it
+        s.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{s.getsockname()[1]}"
+    alice = Identity(user="alice", roles=("support_agent",), region="EU", scopes=frozenset(), actors=(), claims={})
+    decision = await client.decide(alice, "orders.read", {"region": "EU"}, url=url)
+    assert not decision.allowed
+    assert decision.reason.startswith("policy service unavailable")
