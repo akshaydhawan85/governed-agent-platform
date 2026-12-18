@@ -146,6 +146,11 @@ resource "aws_bedrockagentcore_agent_runtime" "tool" {
     }
   }
 
+  # The MCP server verifies the token again and reads the user's claims from it.
+  request_header_configuration {
+    request_header_allowlist = ["Authorization"]
+  }
+
   network_configuration {
     network_mode = "PUBLIC"
   }
@@ -170,6 +175,35 @@ resource "aws_bedrockagentcore_gateway" "tools" {
   }
 
   protocol_type = "MCP"
+}
+
+# What the gateway needs to fetch exchanged tokens from AgentCore Identity: its
+# own credential provider and that provider's client secret, nothing else.
+# (Mirrors the role that AWS's bedrock-agentcore-starter-toolkit creates.)
+data "aws_iam_policy_document" "gateway" {
+  statement {
+    sid       = "GetGateway"
+    actions   = ["bedrock-agentcore:GetGateway"]
+    resources = [aws_bedrockagentcore_gateway.tools.gateway_arn]
+  }
+  statement {
+    sid     = "ExchangedTokens"
+    actions = ["bedrock-agentcore:GetResourceOauth2Token"]
+    resources = [
+      "arn:aws:bedrock-agentcore:${var.region}:${data.aws_caller_identity.current.account_id}:token-vault/default",
+      aws_bedrockagentcore_oauth2_credential_provider.gateway_obo.credential_provider_arn,
+    ]
+  }
+  statement {
+    sid       = "ProviderClientSecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_bedrockagentcore_oauth2_credential_provider.gateway_obo.client_secret_arn[0].secret_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "gateway" {
+  role   = aws_iam_role.gateway.id
+  policy = data.aws_iam_policy_document.gateway.json
 }
 
 # The gateway's own OAuth client, used to swap the caller's token for one minted
@@ -200,7 +234,8 @@ resource "aws_bedrockagentcore_oauth2_credential_provider" "gateway_obo" {
 }
 
 resource "aws_bedrockagentcore_gateway_target" "tool" {
-  for_each = local.tool_servers
+  for_each   = local.tool_servers
+  depends_on = [aws_iam_role_policy.gateway]
 
   name               = each.key # tools appear to agents as <target>___<tool>
   gateway_identifier = aws_bedrockagentcore_gateway.tools.gateway_id
