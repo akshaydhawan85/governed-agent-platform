@@ -48,7 +48,7 @@ async def search_docs(query: str) -> dict[str, Any]:
     """Search support policies, procedures and runbooks. Cite the document id in your answer."""
     who = current_identity()
     with tool_span("search_docs", who):
-        decision = await policy.decide(who, "docs.read")
+        decision = await policy.decide(who, "docs.read", tool="knowledge.search_docs")
         if not decision.allowed:
             audit("docs.search", who, allowed=False, reason=decision.reason)
             return {"allowed": False, "reason": decision.reason, "results": []}

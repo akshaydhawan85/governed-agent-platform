@@ -20,6 +20,11 @@ intersected with the current one.
 
 The three tables these layers read (``tools``, ``channels``, ``agents``) live in
 ``policies.yaml`` next to the role rules L4 uses.
+
+The live tool path reaches these layers through ``POST /v1/decide`` with a ``tool``
+(:func:`layered_decision`): the MCP servers name the tool they serve, and the policy
+client sends the token's scopes, channel and act chain with it. Inputs a call site
+cannot supply get the defaults in :func:`decide_request`, none of which widens L4.
 """
 
 from __future__ import annotations
@@ -32,9 +37,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from gap.policy.engine import PolicyEngine
+from gap.policy.engine import Decision, PolicyEngine
 
 GATEWAYS = frozenset({"agent-gateway"})
+# The channel a token with no ``channel`` claim is taken to come from: the one sign-in
+# client this IdP has. An external IdP's tokens (AgentCore) carry no channel claim.
+DEFAULT_CHANNEL = "support-console"
 
 
 class ConsentCheck(Protocol):
@@ -255,17 +263,26 @@ class SessionRegistry:
 
 
 class AgentSessionLayer:
-    """L3: the acting agent's tools, as they were when the session started."""
+    """L3: the acting agent's tools, as they were when the session started.
+
+    With ``require_agent`` (``/v1/authorize``) a request with no acting agent is refused.
+    Without it (``/v1/decide``) such a request has no agent scope to apply, so L3 adds no
+    limit: L4 still decides. The in-repo IdP never issues a tool-server token without an
+    act chain, so this matters only for tokens from an external IdP.
+    """
 
     name = "L3 agent session scope"
 
-    def __init__(self, policies: PolicySource, sessions: SessionRegistry):
+    def __init__(self, policies: PolicySource, sessions: SessionRegistry, *, require_agent: bool = True):
         self.policies = policies
         self.sessions = sessions
+        self.require_agent = require_agent
 
     def grant(self, request: AuthzRequest) -> Grant:
         agent = request.agent
         if agent is None:
+            if not self.require_agent:
+                return TOP
             return Grant(tools=frozenset(), reason="no agent is acting for this request")
         current = frozenset(self.policies().get("agents", {}).get(agent, ()))
         # Without a session id the call is its own session: nothing earlier to freeze against.
@@ -359,7 +376,8 @@ def authorize(request: AuthzRequest, layers: Sequence[Layer]) -> AuthzDecision:
 class Authorizer:
     """The five layers over one policy engine, one consent registry and one session registry."""
 
-    def __init__(self, engine: PolicyEngine, consent: ConsentCheck, sessions: SessionRegistry | None = None):
+    def __init__(self, engine: PolicyEngine, consent: ConsentCheck, sessions: SessionRegistry | None = None, *,
+                 require_agent: bool = True):
         self.engine = engine
         self.sessions = sessions or SessionRegistry()
 
@@ -367,8 +385,73 @@ class Authorizer:
             return self.engine.policies
 
         self.layers: list[Layer] = [ChannelLayer(policies), SubjectConsentLayer(policies, consent),
-                                    AgentSessionLayer(policies, self.sessions), ToolPolicyLayer(engine),
+                                    AgentSessionLayer(policies, self.sessions, require_agent=require_agent),
+                                    ToolPolicyLayer(engine),
                                     DataLayer(policies)]
 
     def authorize(self, request: AuthzRequest) -> AuthzDecision:
         return authorize(request, self.layers)
+
+
+# ------------------------------------------------------------- the live tool path
+def decide_request(subject: Mapping[str, Any], tool: str, *, actors: Sequence[str] = (), session_id: str | None = None,
+                   data_subject: str | None = None, resource: Mapping[str, Any] | None = None) -> AuthzRequest:
+    """Build the layers' request from a ``/v1/decide`` body. Defaults for what a call site may not know:
+
+    * no ``channel``: :data:`DEFAULT_CHANNEL`, whose L1 entry offers every tool (L1 adds no limit);
+    * no ``scopes``: L2 refuses, as it refuses any token without the tool's scope;
+    * no act chain: no agent, so L3 adds no limit (``require_agent=False``);
+    * no ``session_id``: the call is its own session, so L3 grants the agent's current tools;
+    * no data subject: L2 checks consent per record instead, by the record's ``customer_id``.
+
+    Each layer's grant is met with L4's, so none of these defaults can allow what L4 refuses.
+    """
+    return AuthzRequest(tool=tool_key(tool), user=str(subject.get("sub", "")), roles=tuple(subject.get("roles") or ()),
+                        region=str(subject.get("region", "")), scopes=frozenset(subject.get("scopes") or ()),
+                        channel=str(subject.get("channel") or DEFAULT_CHANNEL), actors=tuple(actors),
+                        session_id=session_id, customer_id=subject.get("customer_id"), data_subject=data_subject,
+                        resource=resource)
+
+
+def _narrow(obligations: Mapping[str, Any], grant: Grant) -> dict[str, Any]:
+    """L4's obligations, in L4's own shape and order, cut down to what every layer allows."""
+    out = dict(obligations)
+    if grant.regions is not None:
+        regions = list(out.get("regions") or [])
+        out["regions"] = sorted(grant.regions) if "*" in regions else [r for r in regions if r in grant.regions]
+    if grant.classifications is not None:
+        if "classifications" in out:
+            out["classifications"] = [c for c in out["classifications"] if c in grant.classifications]
+        else:
+            out["classifications"] = sorted(grant.classifications)
+    if grant.max_amount is not None and out.get("max_amount") is not None:
+        out["max_amount"] = min(float(out["max_amount"]), grant.max_amount)
+    return out
+
+
+def layered_decision(authorizer: Authorizer, request: AuthzRequest, action: str) -> Decision:
+    """``/v1/decide`` for a named tool: L4's decision, narrowed by L1, L2, L3 and L5.
+
+    L4 decides first, unchanged: when it refuses, its decision is the answer, reason and all.
+    When it allows, the five layers must allow too, and the obligations the tool server
+    applies (regions, classifications, refund limit) are L4's, narrowed by the other layers.
+    A record rule the server cannot apply (L5's "own records only" on a list) refuses.
+    """
+    base = authorizer.engine.decide(request.subject(), action, dict(request.resource) if request.resource else None)
+    if not base.allowed:
+        return base
+    spec = authorizer.engine.policies.get("tools", {}).get(request.tool)
+    if spec is None or spec.get("action") != action:
+        return Decision(False, f"{request.tool} is not a tool for '{action}'")
+    result = authorizer.authorize(request)
+    if not result.allowed:
+        return Decision(False, f"{result.reason} ({result.denied_by})")
+    # A consent rule tests each record's customer_id. Tool servers apply regions and
+    # classifications, not record rules, so on a list the consent rule is not applied per
+    # record (L2 has already checked the data subject, when the request names one). Any
+    # other record rule (L5) cannot be left out, so the request is refused instead.
+    unapplied = [r.name for r in result.grant.rows if not r.name.startswith("consent:")]
+    if unapplied and request.resource is None:
+        return Decision(False, f"{', '.join(unapplied)}: this tool server cannot filter records by that rule "
+                               "(ask /v1/authorize with the rows)")
+    return Decision(True, base.reason, _narrow(base.obligations, result.grant))

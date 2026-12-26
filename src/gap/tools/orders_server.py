@@ -48,7 +48,7 @@ async def list_orders(status: str | None = None) -> dict[str, Any]:
     """List orders the caller is allowed to see, optionally filtered by status."""
     who = current_identity()
     with tool_span("list_orders", who):
-        decision = await policy.decide(who, "orders.read")
+        decision = await policy.decide(who, "orders.read", tool="orders.list_orders")
         if not decision.allowed:
             audit("orders.list", who, allowed=False, reason=decision.reason)
             return {"allowed": False, "reason": decision.reason, "orders": []}
@@ -68,7 +68,7 @@ async def get_order(order_id: str) -> dict[str, Any]:
         if order is None:
             audit("orders.get", who, order_id=order_id, allowed=False, reason="not found")
             return {"allowed": False, "reason": f"order {order_id} not found"}
-        decision = await policy.decide(who, "orders.read", {"region": order["region"]})
+        decision = await policy.decide(who, "orders.read", {"region": order["region"]}, tool="orders.get_order")
         audit("orders.get", who, order_id=order["id"], allowed=decision.allowed, reason=decision.reason)
         if not decision.allowed:
             return {"allowed": False, "reason": decision.reason}

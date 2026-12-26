@@ -127,10 +127,44 @@ the next call (see [privacy](privacy.md)).
 
 ### Where the layers run
 
-`POST /v1/authorize` on the policy service runs all five layers and returns the decision,
-the layer trace and, if rows were sent, the rows the request may see. `POST /v1/decide`
-(L4 alone) is unchanged, and the MCP servers still call it. Moving them to `/v1/authorize`
-is the next step.
+**The live tool path.** Each MCP server names the tool it serves when it asks the policy
+service, for example `policy.decide(who, "orders.read", {"region": ...}, tool="orders.get_order")`.
+The policy client then sends the token's scopes, its `channel` claim and its act chain
+(oldest first) with the role and region. It uses the request's trace id as the session id.
+`POST /v1/decide` with a `tool` runs `layered_decision`:
+
+1. L4 decides first, exactly as before. If L4 refuses, its decision is the answer, with the
+   same reason.
+2. If L4 allows, all five layers must allow too. A refusal names the layer, for example
+   `agent 'support-concierge' may not use refunds.request_refund (L3 agent session scope)`.
+3. The obligations the server applies (regions for row filtering, document classifications,
+   the refund limit) are L4's own, in L4's shape, narrowed by the other layers. The customer
+   portal, for instance, cuts a supervisor's documents to `public`.
+4. A record rule the server cannot apply refuses the call. L5's "own records only" on a list
+   of orders is one: the orders server filters by region, not by customer.
+
+`/v1/decide` without a `tool` is L4 alone, as before. The concierge's clearance lookup for
+the output guard uses this form, because it asks about an action, not a tool call. The
+policy client still fails closed: any error or timeout (2 s) is a refusal.
+`POST /v1/authorize` runs the same layers for callers that can send the records, and it
+returns the records the request may see.
+
+**Defaults for inputs a call site does not have.** Each default is met with L4's grant, so
+none of them can allow what L4 refuses:
+
+| Missing input | Default | Effect |
+|---|---|---|
+| `channel` claim (tokens from an external IdP) | `support-console`, the one sign-in client | L1 offers every tool: no limit beyond L4 |
+| act chain | no acting agent | L3 adds no limit on `/v1/decide`. `/v1/authorize` refuses instead. The in-repo IdP never issues a tool-server token without a chain |
+| session id (tracing off) | the call is its own session | L3 grants the agent's current tools |
+| data subject | none | L2 checks the signed-in customer's consent when there is one. Otherwise consent falls to each purpose's default (contract purposes are on), because the order records carry no customer ids |
+| scopes | none | L2 refuses, as for any token without the tool's scope |
+
+On today's paths these layers change no answer. `test_every_demo_call_gets_exactly_the_role_rules_answer`
+compares the layered decision with L4's for every demo user and every tool call the demo
+makes, including region and amount variations. `test_the_running_tool_servers_ask_all_five_layers`
+shows the running servers refusing calls that L4 alone would allow: one with a token
+narrowed to drop `kb:read` (L2), and one where the specialist lists orders (L3).
 
 ## Limits
 
@@ -140,4 +174,11 @@ is the next step.
 - **Tokens are bearer tokens.** A stolen token works for its one audience until it expires.
   See the [threat model](threat-model.md).
 - **The session registry is in memory, in one process.** Several policy service replicas
-  would each freeze their own copy. A shared store is needed for that.
+  would each freeze their own copy. A shared store is needed for that. The live path freezes
+  per request (the trace id). Freezing across a whole console session needs the console's
+  session id passed down the chain.
+- **Consent is not filtered per record on the live path.** The order fixtures carry no
+  customer ids, and the tool servers apply regions and classifications, not record rules.
+  `/v1/authorize` with rows does filter per record.
+- **On AgentCore**, the gateway's own actor id must be added to `GATEWAYS` in
+  `gap.policy.layers`, or L3 would take the gateway for the acting agent.

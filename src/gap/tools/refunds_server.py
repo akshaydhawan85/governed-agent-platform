@@ -58,7 +58,8 @@ async def request_refund(order_id: str, amount: float, reason: str) -> dict[str,
             audit("refunds.request", who, order_id=order["id"], amount=amount, allowed=False, reason="wrong agent")
             return {"approved": False, "reason": "refunds may only be issued through the refunds specialist agent"}
         decision = await policy.decide(who, "refunds.request", {
-            "region": order["region"], "status": order["status"], "amount": amount, "order_total": order["total"]})
+            "region": order["region"], "status": order["status"], "amount": amount, "order_total": order["total"]},
+            tool="refunds.request_refund")
         if not decision.allowed:
             audit("refunds.request", who, order_id=order["id"], amount=amount, allowed=False, reason=decision.reason)
             return {"approved": False, "reason": decision.reason}

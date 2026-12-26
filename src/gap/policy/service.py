@@ -1,6 +1,7 @@
 """Policy decision point over HTTP.
 
-    POST /v1/decide          one role rule (layer L4): allow or deny, with obligations
+    POST /v1/decide          with a ``tool``: all five layers, answered in L4's shape (the
+                             live tool path); without one: the role rule alone (layer L4)
     POST /v1/authorize       all five layers (gap.policy.layers), with the visible rows
     GET  /v1/consent/check   may this subject's data be used for this purpose right now?
     /v1/privacy/...          consent changes and data-subject requests (gap.privacy.api);
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from gap import telemetry
 from gap.policy.engine import PolicyEngine
-from gap.policy.layers import Authorizer, AuthzRequest, SessionRegistry, tool_key
+from gap.policy.layers import Authorizer, AuthzRequest, SessionRegistry, decide_request, layered_decision, tool_key
 from gap.privacy import api as privacy_api
 from gap.privacy.consent import ConsentRegistry
 from gap.privacy.dsr import DataSubjectRequests
@@ -29,9 +30,13 @@ from gap.privacy.memory import ConversationMemory
 
 
 class DecideRequest(BaseModel):
-    subject: dict
+    subject: dict  # sub, roles, region; with a tool also scopes, channel, customer_id
     action: str
     resource: dict | None = None
+    tool: str | None = None  # the tool being called; selects the layered decision
+    actors: list[str] = Field(default_factory=list, description="oldest first, as in the act chain")
+    session_id: str | None = None
+    data_subject: str | None = None
 
 
 class AuthorizeSubject(BaseModel):
@@ -82,6 +87,7 @@ def create_app(engine: PolicyEngine | None = None, *, consent: ConsentRegistry |
     consent.on_change(lambda subject, purpose, granted: memory.forget(subject)
                       if purpose == MEMORY_PURPOSE and not granted else None)
     authorizer = Authorizer(engine, consent, sessions)
+    decider = Authorizer(engine, consent, authorizer.sessions, require_agent=False)
     dsr = dsr or DataSubjectRequests(consent)
     telemetry.setup("policy", start_traces=False)
     app = FastAPI(title="Policy decision point", docs_url=None, redoc_url=None,
@@ -89,8 +95,14 @@ def create_app(engine: PolicyEngine | None = None, *, consent: ConsentRegistry |
 
     @app.post("/v1/decide")
     def decide(req: DecideRequest):
-        decision = engine.decide(req.subject, req.action, req.resource)
         span = trace.get_current_span()
+        if req.tool is None:
+            decision = engine.decide(req.subject, req.action, req.resource)
+        else:
+            request = decide_request(req.subject, req.tool, actors=req.actors, session_id=req.session_id,
+                                     data_subject=req.data_subject, resource=req.resource)
+            decision = layered_decision(decider, request, req.action)
+            span.set_attribute("gap.authz.tool", request.tool)
         span.set_attribute("gap.decision.allowed", decision.allowed)
         span.set_attribute("gap.decision.reason", decision.reason)
         return decision.to_dict()
