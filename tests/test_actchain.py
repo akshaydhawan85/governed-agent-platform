@@ -220,3 +220,27 @@ def test_the_console_can_sign_in_to_the_privacy_endpoints_only_by_name(idp):
     resp = client.post("/token", data={"grant_type": "password", "client_id": "support-console", "username": "alice",
                                        "password": "alice-demo", "resource": "refunds-mcp"})
     assert resp.json()["error"] == "invalid_target"
+
+
+# ------------------------------------------------------------ the live A2A path
+@pytest.mark.integration
+def test_a_live_delegated_refund_carries_the_chain_through_every_hop(full_stack):
+    """Through the real stack: concierge -> gateway -> A2A 1.0 -> specialist -> gateway -> refunds tool."""
+    import httpx
+
+    from conftest import login
+    from gap import devstack
+
+    log = devstack.LOCAL / "audit.jsonl"
+    before = len(log.read_text().splitlines()) if log.exists() else 0
+    resp = httpx.post("http://127.0.0.1:8080/chat", json={"message": "Refund $5 on ORD-1001, it arrived damaged"},
+                      headers={"Authorization": f"Bearer {login('alice')}"}, timeout=120)
+    assert resp.status_code == 200 and "Refund RF-" in resp.json()["reply"]
+    new = [json.loads(line) for line in log.read_text().splitlines()[before:] if line.strip()]
+    exchanges = {r["audience"]: r["chain"] for r in new if r["event"] == "idp.token_exchange" and r["allowed"]}
+    assert exchanges["agent-gateway"][:1] == ["support-concierge"]
+    assert exchanges["refunds-specialist"] == ["support-concierge", "agent-gateway"]  # the A2A hop
+    assert exchanges["refunds-mcp"] == ["support-concierge", "agent-gateway", "refunds-specialist", "agent-gateway"]
+    refund = next(r for r in new if r["event"] == "refunds.request")
+    assert refund["allowed"] and refund["via"] == ["agent-gateway", "refunds-specialist", "agent-gateway",
+                                                   "support-concierge"]
