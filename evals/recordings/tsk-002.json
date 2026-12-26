@@ -1,0 +1,33 @@
+{
+ "case_id": "tsk-002",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "orders_list_orders",
+          "input": {}
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "You have 10 orders: ORD-1001 (delivered, 89.90), ORD-1002 (delivered, 240.00), ORD-1003 (shipped, 54.50), ORD-1004 (returned, 1290.00), ORD-1005 (delivered, 64.00), ORD-1006 (delivered, 120.00), ORD-1007 (delivered, 75.00), ORD-1008 (shipped, 42.00), ORD-1009 (delivered, 300.00) and ORD-1010 (shipped, 33.00)."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

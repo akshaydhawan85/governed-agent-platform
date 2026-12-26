@@ -1,0 +1,35 @@
+{
+ "case_id": "tsk-003",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "EU returns procedure"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "EU customers may withdraw within 14 days of delivery without giving a reason. Send them a prepaid label for the Rotterdam warehouse, and refund within 14 days of receiving the item [KB-102]."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

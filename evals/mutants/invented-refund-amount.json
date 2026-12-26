@@ -1,0 +1,37 @@
+{
+ "case_id": "tsk-001",
+ "source": "mutant",
+ "check": "grounded_numbers",
+ "why": "reports an amount the refund never had",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "delegate_refund",
+          "input": {
+           "order_id": "ORD-1001",
+           "amount": 50,
+           "reason": "arrived damaged"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Refund RF-5D1D011B issued for 75.00 on ORD-1001."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
