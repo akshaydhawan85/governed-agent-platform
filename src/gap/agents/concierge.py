@@ -4,11 +4,15 @@ It never holds a service credential that works on its own. For each request it
 takes the user's token, exchanges it for a gateway token on the user's behalf
 (RFC 8693), and reaches tools and other agents only through the gateway.
 
+Specialists are discovered per request with the user's own token: an agent whose
+card the user cannot fetch is never offered to the model (``gap.agents.delegation``).
+
 Run: uvicorn gap.agents.concierge:app --port 8080
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import threading
@@ -18,14 +22,25 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from opentelemetry import trace
 from pydantic import BaseModel, Field
-from strands import tool
 from strands.types.exceptions import MCPClientInitializationError
 
 from gap import telemetry
-from gap.agents.a2a_client import send_message
+from gap.agents import a2a_client
+from gap.agents.delegation import (
+    CardCache,
+    DelegationLimits,
+    DelegationScope,
+    Specialist,
+    build_delegation_tools,
+    delegation_tool,
+    discover,
+    final_answer,
+)
+from gap.agents.grounding import GuardedModel
+from gap.agents.models import build_model
 from gap.agents.runtime import run_turn
 from gap.identity.tokens import InvalidToken, TokenVerifier, bearer_token, exchange_token_sync
 from gap.settings import AUD_CONCIERGE, AUD_GATEWAY, read_secret, settings
@@ -48,9 +63,40 @@ MAX_TURNS = 1000
 _turns: OrderedDict[str, dict] = OrderedDict()
 _turns_lock = threading.Lock()
 
+LIMITS = DelegationLimits.from_env()
+# The specialists this concierge knows. Each user is offered only those whose card they may fetch.
+# The refunds tool keeps its established name, which the evals and the eval gate assert; any other
+# specialist gets ask_<name>.
+REFUNDS = Specialist("refunds-specialist", settings.refunds_agent_url, tool_name="delegate_refund")
+SPECIALISTS = [REFUNDS]
+CARDS = CardCache(ttl=LIMITS.card_ttl)
+# Requests in flight, so their owner can cancel them: request id -> (user, scope).
+_active: dict[str, tuple[str, DelegationScope]] = {}
+_active_lock = threading.Lock()
+REQUEST_ID = r"^[A-Za-z0-9_-]{8,64}$"
+
+
+def run_task(*args, **kwargs) -> a2a_client.TaskOutcome:
+    """The A2A call behind every delegation tool. Looked up at call time, so tests and the eval gate can swap it."""
+    return a2a_client.run_task(*args, **kwargs)
+
+
+def cancel_task(*args, **kwargs) -> bool:
+    return a2a_client.cancel_task(*args, **kwargs)
+
+
+def _hooks() -> dict:
+    return {"run_task": lambda *a, **k: run_task(*a, **k), "cancel_task": lambda *a, **k: cancel_task(*a, **k)}
+
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    # Optional: name the request so it can be cancelled with POST /chat/cancel while it runs.
+    request_id: str | None = Field(default=None, pattern=REQUEST_ID)
+
+
+class CancelRequest(BaseModel):
+    request_id: str = Field(pattern=REQUEST_ID)
 
 
 class FeedbackRequest(BaseModel):
@@ -67,22 +113,9 @@ def verifier() -> TokenVerifier:
     return _verifier
 
 
-def delegate_refund_tool(agent_token: str):
-    @tool
-    def delegate_refund(order_id: str, amount: float, reason: str) -> dict:
-        """Ask the refunds specialist agent to refund an order.
-
-        Args:
-            order_id: The order to refund, e.g. ORD-1001.
-            amount: Amount to refund.
-            reason: Why the customer is owed the refund.
-        """
-        result = send_message(settings.refunds_agent_url, agent_token,
-                              f"Refund {order_id} ${amount:.2f}. Reason: {reason}",
-                              {"order_id": order_id, "amount": amount, "reason": reason})
-        return {"status": "error" if "error" in result else "success", "content": [{"json": result}]}
-
-    return delegate_refund
+def delegate_refund_tool(agent_token: str, scope: DelegationScope | None = None, card: dict | None = None):
+    """The refunds specialist as a tool, under the request's delegation guard."""
+    return delegation_tool(REFUNDS, card or {}, agent_token, scope or DelegationScope(LIMITS), **_hooks())
 
 
 @app.get("/healthz")
@@ -102,8 +135,35 @@ def _authenticate(authorization: str | None):
 
 
 @app.post("/chat")
-def chat(body: ChatRequest, authorization: str | None = Header(default=None)) -> dict:
-    # A plain `def` endpoint runs in a worker thread, which suits the blocking agent loop.
+async def chat(body: ChatRequest, request: Request, authorization: str | None = Header(default=None)) -> dict:
+    """One turn. The blocking agent loop runs in a worker thread; this coroutine watches the client.
+
+    If the client goes away, the request is cancelled and every running specialist task gets
+    an explicit A2A CancelTask. POST /chat/cancel does the same while the client waits.
+    """
+    scope = DelegationScope(LIMITS, request_id=body.request_id, cancel_task=_hooks()["cancel_task"])
+    work = asyncio.ensure_future(asyncio.to_thread(_chat, body, authorization, scope))
+    gone = False
+    while not work.done():
+        await asyncio.wait({work}, timeout=0.25)
+        if not gone and not work.done() and await request.is_disconnected():
+            gone = True
+            await asyncio.to_thread(scope.cancel, "request_cancelled")
+    return await work
+
+
+@app.post("/chat/cancel")
+def cancel_chat(body: CancelRequest, authorization: str | None = Header(default=None)) -> dict:
+    """Cancel a running request of your own; its specialist tasks are cancelled over A2A."""
+    _, who = _authenticate(authorization)
+    with _active_lock:
+        entry = _active.get(body.request_id)
+    if entry is None or entry[0] != who.user:  # someone else's request looks like no request
+        raise HTTPException(404, "no running request with that id")
+    return {"cancelled": True, "request_id": body.request_id, "tasks_cancelled": entry[1].cancel()}
+
+
+def _chat(body: ChatRequest, authorization: str | None, scope: DelegationScope) -> dict:
     user_token, who = _authenticate(authorization)
 
     try:
@@ -111,10 +171,17 @@ def chat(body: ChatRequest, authorization: str | None = Header(default=None)) ->
     except InvalidToken as exc:
         raise HTTPException(403, str(exc)) from exc
 
+    with _active_lock:
+        if scope.request_id in _active:
+            raise HTTPException(409, "a request with that id is already running")
+        _active[scope.request_id] = (who.user, scope)
     try:
-        out = handle(body.message, user_token, gateway_token)
+        out = handle(body.message, user_token, gateway_token, subject=who.user, scope=scope)
     except MCPClientInitializationError as exc:  # gateway refused or unreachable (e.g. rate limited)
         raise HTTPException(503, f"tools unavailable: {exc.__cause__ or exc}") from exc
+    finally:
+        with _active_lock:
+            _active.pop(scope.request_id, None)
     turn_id = uuid.uuid4().hex
     span = trace.get_current_span().get_span_context()
     trace_id = telemetry.current_trace_id()
@@ -160,11 +227,26 @@ def _append_feedback(record: dict) -> None:
         os.close(fd)
 
 
-def handle(message: str, user_token: str, gateway_token: str) -> dict:
-    """One concierge turn. Shared by the FastAPI app and the AgentCore entrypoint."""
+def handle(message: str, user_token: str, gateway_token: str, *, subject: str | None = None,
+           scope: DelegationScope | None = None) -> dict:
+    """One concierge turn. Shared by the FastAPI app and the AgentCore entrypoint.
+
+    Discover the specialists this user may use, offer one tool per card, run the turn under
+    the request's deadline, and build the final answer from the delegation log.
+    """
     agent_token = gateway_token
     if settings.refunds_agent_audience != AUD_GATEWAY:
         agent_token = exchange_token_sync(user_token, settings.refunds_agent_audience, CLIENT_ID,
                                           read_secret(CLIENT_ID))
-    return run_turn(message, gateway_token, system_prompt=SYSTEM_PROMPT,
-                    extra_tools=[delegate_refund_tool(agent_token)])
+    subject = subject or verifier().verify(user_token).user
+    scope = scope or DelegationScope(LIMITS, cancel_task=_hooks()["cancel_task"])
+    found = discover(SPECIALISTS, subject, agent_token, CARDS,
+                     timeout=max(min(LIMITS.card_timeout, scope.remaining()), 0.1))
+    tools = build_delegation_tools(found, agent_token, scope, **_hooks())
+    scope.start_watchdog()
+    try:
+        out = run_turn(message, gateway_token, system_prompt=SYSTEM_PROMPT, extra_tools=tools,
+                       model=GuardedModel(build_model(), cancel=scope.event, deadline=scope.deadline))
+    finally:
+        scope.close()
+    return {**out, "request_id": scope.request_id, "answer": final_answer(out["reply"], scope)}

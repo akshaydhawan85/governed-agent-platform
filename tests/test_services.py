@@ -88,10 +88,14 @@ async def test_refund_must_come_through_the_specialist(stack):
     assert out["approved"] is False and "refunds specialist" in out["reason"]
 
 
-def test_specialist_rejects_unauthenticated_calls_but_publishes_its_card(stack):
-    card = httpx.get("http://127.0.0.1:9300/.well-known/agent-card.json").json()
+def test_specialist_rejects_unauthenticated_calls_and_card_fetches(stack):
+    assert httpx.get("http://127.0.0.1:9300/.well-known/agent-card.json").status_code == 401
+    token = exchange(exchange(login("alice"), "agent-gateway", "support-concierge"), "refunds-specialist",
+                     "agent-gateway")
+    card = httpx.get("http://127.0.0.1:9300/.well-known/agent-card.json",
+                     headers={"Authorization": f"Bearer {token}"}).json()
     assert card["name"] == "refunds-specialist" and "bearer" in card["securitySchemes"]
-    resp = httpx.post("http://127.0.0.1:9300/", json={"jsonrpc": "2.0", "id": 1, "method": "message/send",
+    resp = httpx.post("http://127.0.0.1:9300/", json={"jsonrpc": "2.0", "id": 1, "method": "SendMessage",
                                                       "params": {}})
     assert resp.status_code == 401
 

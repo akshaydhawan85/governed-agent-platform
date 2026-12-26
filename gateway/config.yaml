@@ -113,18 +113,38 @@ binds:
                     method: clientSecretBasic
 
     # ------------------------------------------------------- A2A: agent card
-    # Discovery is public, as the A2A spec expects; the card says a bearer token is needed.
+    # Discovery needs a token: the concierge fetches each card as the user, and an agent
+    # whose card the user cannot fetch is never offered to the model (docs/multi-agent.md).
+    # Add an authorization rule here to hide the agent from users who may not call it.
     - name: refunds-agent-card
       matches:
       - path:
           exact: /a2a/refunds/.well-known/agent-card.json
       policies:
         a2a: {}
+        jwtAuth:
+          mode: strict
+          issuer: http://127.0.0.1:9000
+          audiences: [agent-gateway]
+          jwks:
+            url: http://127.0.0.1:9000/.well-known/jwks.json
+          preserveToken: true
         urlRewrite:
           path:
             full: /.well-known/agent-card.json
       backends:
       - host: 127.0.0.1:9300
+        policies:
+          backendAuth:
+            oauthTokenExchange:
+              host: 127.0.0.1:9000
+              path: /token
+              audiences: [refunds-specialist]
+              clientAuth:
+                clientId: agent-gateway
+                clientSecret:
+                  file: .local/secrets/agent-gateway
+                method: clientSecretBasic
 
     # ------------------------------------------------------- A2A: refunds agent
     - name: refunds-agent
