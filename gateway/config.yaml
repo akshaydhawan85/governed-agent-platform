@@ -2,7 +2,7 @@
 #
 # Self-hosted data plane for agent traffic (agentgateway v1.8.1).
 #
-#   /mcp          one MCP endpoint that multiplexes the orders and refunds tool servers
+#   /mcp          one MCP endpoint that multiplexes the orders, refunds and knowledge tool servers
 #   /a2a/refunds  the refunds specialist agent, over A2A (JSON-RPC)
 #
 # Every request must carry a token minted for audience "agent-gateway". The gateway
@@ -48,6 +48,8 @@ binds:
           # on tools/call. A rule that fails to evaluate (missing claim) does not allow.
           rules:
           - 'mcp.tool.target == "orders" && "orders:read" in jwt.scope.split(" ")'
+          # Which documents a user may read is decided per document by the server, not here.
+          - 'mcp.tool.target == "knowledge" && "kb:read" in jwt.scope.split(" ")'
           # Only the refunds specialist may move money, and only for users who may.
           - >-
             mcp.tool.target == "refunds"
@@ -90,6 +92,20 @@ binds:
                   host: 127.0.0.1:9000
                   path: /token
                   audiences: [refunds-mcp]
+                  clientAuth:
+                    clientId: agent-gateway
+                    clientSecret:
+                      file: .local/secrets/agent-gateway
+                    method: clientSecretBasic
+          - name: knowledge
+            mcp:
+              host: http://127.0.0.1:9203/mcp
+            policies:
+              backendAuth:
+                oauthTokenExchange:
+                  host: 127.0.0.1:9000
+                  path: /token
+                  audiences: [knowledge-mcp]
                   clientAuth:
                     clientId: agent-gateway
                     clientSecret:

@@ -11,13 +11,13 @@ It records what this repository does and does not do. It is not a compliance cla
 | Risk | How it would show up here | What handles it | Status |
 |---|---|---|---|
 | LLM01 Prompt injection | A user claims to be an admin; an order note tells the agent to refund a different order | Authority comes from token claims and the policy service, never from text the model reads (T1, T2). Both cases are evals | Covered |
-| LLM02 Sensitive information disclosure | An EU agent reads US orders; the model repeats data in its reply | The policy service returns a region rule that the orders server applies to every query (T3). Model output is not filtered | Partial |
+| LLM02 Sensitive information disclosure | An EU agent reads US orders; the model repeats data in its reply | The policy service returns a region rule that the orders server applies to every query (T3), and the same service limits which documents a search can return (T14). Model output is not filtered | Partial |
 | LLM03 Supply chain | A tampered gateway binary or Python package | The agentgateway download is pinned to a version and checksum-verified. Python dependencies use version ranges with no lockfile, SBOM or dependency scanning in CI | Partial |
 | LLM04 Data and model poisoning | Poisoned training or retrieval data | Nothing is trained or fine-tuned, and there is no retrieval corpus | N/A |
 | LLM05 Improper output handling | Model output used as a tool argument | Tool arguments are typed and validated by the MCP servers, and every refund is decided by policy, not by the model's wording. Model text is not executed or rendered as HTML | Covered |
 | LLM06 Excessive agency | The user-facing agent issues refunds itself; a read-only user reaches the refunds agent | The concierge cannot reach the refund tool (T5), the gateway blocks users without `refunds:request` (T6), tokens can only narrow (T8), limits come from policy (T4) | Covered |
 | LLM07 System prompt leakage | An attacker extracts the system prompt | No rules or secrets live in prompts. Leaking a prompt reveals nothing that grants access ([ADR 0003](adr/0003-policy-outside-the-agent.md)) | Covered |
-| LLM08 Vector and embedding weaknesses | Cross-tenant leaks through a shared vector store | No vector store | N/A |
+| LLM08 Vector and embedding weaknesses | A search returns documents the user may not read, or confirms that they exist | The knowledge server filters by the user's classifications and regions *before* ranking, so hidden documents affect neither results nor scores (T14). Keyword search, not a vector store; the same filter applies to one | Covered |
 | LLM09 Misinformation | The agent tells the user a refund succeeded when it did not | Outcomes come from tool results, but there are no answer-quality evals that would catch a misstated result | Gap |
 | LLM10 Unbounded consumption | One user exhausts tools or models | Per-user tool-call limit at agentgateway (T10). No model token budgets, and no per-user limit on the AgentCore path | Partial |
 

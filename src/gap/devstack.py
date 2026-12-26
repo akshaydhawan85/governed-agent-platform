@@ -56,6 +56,7 @@ def services(with_gateway: bool = True) -> list[Service]:
         Service("policy", _uvicorn("gap.policy.service:create_app", 9100, factory=True), 9100, "/healthz"),
         Service("orders-mcp", [sys.executable, "-m", "gap.tools.orders_server"], 9201),
         Service("refunds-mcp", [sys.executable, "-m", "gap.tools.refunds_server"], 9202),
+        Service("knowledge-mcp", [sys.executable, "-m", "gap.tools.knowledge_server"], 9203),
         Service("refunds-agent", [sys.executable, "-m", "gap.agents.refunds_specialist"], 9300, "/healthz"),
         Service("concierge", _uvicorn("gap.agents.concierge:app", 8080), 8080, "/healthz"),
     ]

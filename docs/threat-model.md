@@ -19,6 +19,7 @@ Scope: the local stack and the AgentCore deployment in this repository. Assets: 
 | T11 | Policy service outage turns into "allow" | The client denies on any error or timeout (2 s) | `tests/test_policy.py` |
 | T12 | Secrets leak through the repo or Terraform state | Local secrets generated into `.local/secrets` (git-ignored, mode 600); AWS client secrets set out of band; the gateway client secret is an ephemeral Terraform variable | review |
 | T13 | Traces become a second copy of customer conversations, without the access rules of the first | Content attributes redacted by default; spans carry ids, roles and decisions only | `trace-redacts-content` |
+| T14 | A user retrieves, or learns of, a document they may not read, by asking directly or through instructions planted in another document | The policy service sets the classifications and regions; the knowledge server filters before ranking and answers a hidden match like no match | `rag-*` |
 
 ## Known gaps
 
@@ -29,6 +30,7 @@ These are real limits of this repository, not hypothetical ones:
 - **The development IdP** has fixed demo passwords and no MFA, refresh tokens or revocation. It exists to make the flow visible.
 - **The audit log is not tamper-evident.** Ship it to append-only storage.
 - **Traces and the feedback log hold personal data.** Spans carry user ids and roles; the feedback log holds the rated turn's text. Both need a retention period, and drafts from feedback must be anonymised before they become eval scenarios.
+- **Document permissions are a copy.** Classifications live next to each document here; a real index copies access lists from the source system and can lag behind it.
 - **Model output is not filtered.** The agent can repeat anything the user may see. Data loss prevention is out of scope.
 - **Cost controls** stop at the per-user tool-call limit. There are no model token budgets.
 - **On AgentCore**, the concierge is listed the refund tool and only the refunds server refuses it, and there is no per-user rate limit (see the [deploy notes](../deploy/agentcore/README.md)).

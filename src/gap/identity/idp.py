@@ -44,6 +44,7 @@ from gap import telemetry
 from gap.settings import (
     AUD_CONCIERGE,
     AUD_GATEWAY,
+    AUD_KNOWLEDGE_MCP,
     AUD_ORDERS_MCP,
     AUD_REFUNDS_AGENT,
     AUD_REFUNDS_MCP,
@@ -66,21 +67,21 @@ DEMO_USERS = {
         "name": "Alice (support agent, EU)",
         "roles": ["support_agent"],
         "region": "EU",
-        "scope": "orders:read refunds:request",
+        "scope": "orders:read refunds:request kb:read",
     },
     "bob": {
         "password": "bob-demo",
         "name": "Bob (support supervisor, US)",
         "roles": ["supervisor"],
         "region": "US",
-        "scope": "orders:read refunds:request",
+        "scope": "orders:read refunds:request kb:read",
     },
     "carol": {
         "password": "carol-demo",
         "name": "Carol (auditor, read only)",
         "roles": ["auditor"],
         "region": "ALL",
-        "scope": "orders:read",
+        "scope": "orders:read kb:read",
     },
 }
 
@@ -91,7 +92,7 @@ CONSOLE_CLIENT = "support-console"
 EXCHANGE_POLICY: dict[str, set[str]] = {
     AUD_CONCIERGE: {AUD_GATEWAY},
     AUD_REFUNDS_AGENT: {AUD_GATEWAY},
-    AUD_GATEWAY: {AUD_ORDERS_MCP, AUD_REFUNDS_MCP, AUD_REFUNDS_AGENT},
+    AUD_GATEWAY: {AUD_ORDERS_MCP, AUD_REFUNDS_MCP, AUD_KNOWLEDGE_MCP, AUD_REFUNDS_AGENT},
 }
 
 USER_CLAIMS = ("name", "roles", "region")

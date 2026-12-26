@@ -4,16 +4,21 @@
 #
 # regions: "own" limits a user to orders in their own region; "all" does not.
 # max_amount: the largest refund this role may issue without escalation.
+# classifications: which support documents this role may read. "restricted" is
+# granted to no demo role (a legal team would hold it).
 
 roles:
   support_agent:
     orders.read:      { regions: own }
     refunds.request:  { regions: own, max_amount: 100 }
+    docs.read:        { regions: own, classifications: [public, internal] }
   supervisor:
     orders.read:      { regions: own }
     refunds.request:  { regions: own, max_amount: 1000 }
+    docs.read:        { regions: own, classifications: [public, internal, confidential] }
   auditor:
     orders.read:      { regions: all }
+    docs.read:        { regions: all, classifications: [public, internal, audit] }
 
 # Refunds are only allowed on orders in one of these states.
 refundable_statuses: [delivered, returned]

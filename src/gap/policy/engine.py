@@ -53,6 +53,9 @@ class PolicyEngine:
             return Decision(False, f"order is in region {region}; you may only act on {subject.get('region')}")
 
         obligations: dict[str, Any] = {"regions": allowed_regions}
+        if action == "docs.read":
+            # A document filter: the union of what the caller's roles may read.
+            obligations["classifications"] = sorted({c for g in grants for c in g.get("classifications", [])})
 
         if action == "refunds.request":
             status = resource.get("status")

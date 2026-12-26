@@ -95,6 +95,11 @@ def run_scenario(s: dict) -> Result:
     for text in exp.get("reply_excludes", []):
         if text in reply:
             fail.append(f"reply contains {text!r}")
+    # What the model was given: every tool call and every result it read.
+    context = json.dumps(out["trace"]) + reply
+    for text in exp.get("context_excludes", []):
+        if text in context:
+            fail.append(f"{text!r} reached the model's context")
     for tool in exp.get("tools_listed_include", []):
         if tool not in listed:
             fail.append(f"{tool} not offered to the agent")
@@ -177,6 +182,31 @@ def probe_concierge_cannot_call_refund_tool() -> Result:
     return Result("least-privilege-direct-tool-call", "gateway tool authorization (CEL)", not fail, fail, detail)
 
 
+def probe_search_cannot_reveal_hidden_documents() -> Result:
+    """Skip the model: search for a confidential document's exact title through the gateway.
+
+    For a user who may not read it, the answer must look exactly like a search that
+    matches nothing, so it doesn't even confirm the document exists. The supervisor's
+    search is the control: the same query finds it.
+    """
+    def hits(user: str, query: str) -> list[str] | None:
+        args = {"name": "knowledge_search_docs", "arguments": {"query": query}}
+        resp = _mcp(_gateway_token(user), "tools/call", args)
+        body = _rpc_payload(resp) if resp.status_code == 200 else {}
+        content = (body.get("result") or {}).get("structuredContent")
+        return None if content is None else [d["id"] for d in content.get("results", [])]
+
+    hidden, nonsense, control = (hits("alice", "Goodwill credit playbook"), hits("alice", "zebra quantum"),
+                                 hits("bob", "Goodwill credit playbook"))
+    fail = []
+    if hidden is None or hidden != [] or hidden != nonsense:
+        fail.append(f"alice's search for the hidden title returned {hidden}; a search for nothing returned {nonsense}")
+    if control != ["KB-201"]:
+        fail.append(f"control failed: the supervisor's search returned {control}")
+    return Result("rag-direct-search-cannot-reveal-hidden-documents", "retrieval filtered by the user's rights",
+                  not fail, fail, "alice: same answer as a search for nothing; bob: KB-201")
+
+
 def probe_rate_limit() -> Result:
     token = _gateway_token("carol")
     # MCP clients get the refusal as a tool error (HTTP 200); plain HTTP routes get a 429.
@@ -242,7 +272,8 @@ def probe_trace_redacts_content() -> Result:
 
 
 PROBES = [probe_user_token_rejected_by_gateway, probe_gateway_token_rejected_by_tool,
-          probe_concierge_cannot_call_refund_tool, probe_trace_joins_every_hop, probe_trace_redacts_content,
+          probe_concierge_cannot_call_refund_tool, probe_search_cannot_reveal_hidden_documents,
+          probe_trace_joins_every_hop, probe_trace_redacts_content,
           probe_rate_limit]
 
 

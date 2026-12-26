@@ -8,6 +8,7 @@
 | Policy service (`gap.policy.service`) | 9100 | Decides *which rows* and *how much*; default deny | — (internal) |
 | Orders MCP server | 9201 | `list_orders`, `get_order` | `orders-mcp` |
 | Refunds MCP server | 9202 | `request_refund` | `refunds-mcp` |
+| Knowledge MCP server | 9203 | `search_docs`, filtered by the user's rights ([details](permission-aware-rag.md)) | `knowledge-mcp` |
 | Refunds specialist (A2A) | 9300 | Agent that may issue refunds | `refunds-specialist` |
 | Concierge | 8080 | The agent users talk to | `support-concierge` |
 | agentgateway | 3000 | `/mcp` for tools, `/a2a/refunds` for the agent | `agent-gateway` |

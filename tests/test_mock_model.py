@@ -36,3 +36,10 @@ def test_summaries():
     assert summarize({"approved": False, "reason": "too much"}) == "Denied: too much."
     assert summarize({"approved": True, "refund": {"refund_id": "RF-1", "amount": 5, "order_id": "ORD-1"}}).startswith(
         "Refund RF-1")
+
+
+def test_policy_questions_go_to_document_search():
+    tools = [{"name": "knowledge_search_docs"}, {"name": "orders_list_orders"}]
+    assert plan("What is the returns procedure for EU orders?", tools)[0] == "knowledge_search_docs"
+    assert plan('Please search the knowledge base for "legal hold" now', tools) == (
+        "knowledge_search_docs", {"query": "legal hold"})
