@@ -15,6 +15,7 @@ from pydantic import AnyHttpUrl
 
 from gap import telemetry
 from gap.identity.tokens import Identity, InvalidToken, TokenVerifier, identity_from_claims
+from gap.privacy.audit import append_line
 from gap.settings import settings
 
 
@@ -65,7 +66,4 @@ def audit(event: str, identity: Identity, **fields) -> None:
     if settings.audit_log == "-":
         print(line, file=sys.stdout, flush=True)
         return
-    path = Path(settings.audit_log)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as fh:
-        fh.write(line + "\n")
+    append_line(Path(settings.audit_log), line)  # under the lock erasure takes (gap.privacy.jsonl)
