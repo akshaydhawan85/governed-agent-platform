@@ -67,7 +67,10 @@ LIMITS = DelegationLimits.from_env()
 # The specialists this concierge knows. Each user is offered only those whose card they may fetch.
 # The refunds tool keeps its established name, which the evals and the eval gate assert; any other
 # specialist gets ask_<name>.
-REFUNDS = Specialist("refunds-specialist", settings.refunds_agent_url, tool_name="delegate_refund")
+REFUNDS = Specialist("refunds-specialist", settings.refunds_agent_url, tool_name="delegate_refund",
+                     fields=(("order_id", "string", "The order to refund, e.g. ORD-1001."),
+                             ("amount", "number", "Amount to refund."),
+                             ("reason", "string", "Why the customer is owed the refund.")))
 SPECIALISTS = [REFUNDS]
 CARDS = CardCache(ttl=LIMITS.card_ttl)
 # Requests in flight, so their owner can cancel them: request id -> (user, scope).

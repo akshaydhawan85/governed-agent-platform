@@ -144,8 +144,9 @@ def test_the_scripted_model_writes_a_grounded_answer_that_passes_the_verifier():
     run = run_grounded("Refund ORD-1001 $42.50. Reason: damaged", [refund_tool(Calls())], model=ScriptedModel(),
                        system_prompt="You process refunds.")
     assert run.answer.answer == "Refund RF-60BC51A9 issued for 42.50 on ORD-1001."
-    assert {(f.label, f.value) for f in run.answer.facts} == {("refund id", "RF-60BC51A9"), ("order", "ORD-1001"),
-                                                              ("amount", "42.50")}  # 42.50 vs 42.5 in the result
+    assert {(f.label, f.value) for f in run.answer.facts} == {("approved", "true"), ("refund id", "RF-60BC51A9"),
+                                                              ("order", "ORD-1001"), ("amount", "42.50")}
+    # "42.50" was verified against 42.5 in the tool result
     assert all(f.verified for f in run.answer.facts) and run.answer.confidence == "high"
 
 

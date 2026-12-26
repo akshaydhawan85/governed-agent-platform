@@ -97,6 +97,8 @@ class Specialist:
     name: str
     url: str
     tool_name: str | None = None  # defaults to ask_<name>
+    # Optional typed fields for the tool, besides the request text: (name, JSON type, description).
+    fields: tuple[tuple[str, str, str], ...] = ()
 
     @property
     def tool(self) -> str:
@@ -295,7 +297,9 @@ def _describe(spec: Specialist, card: dict) -> str:
 def delegation_tool(spec: Specialist, card: dict, token: str, scope: DelegationScope, *,
                     run_task: Callable[..., a2a_client.TaskOutcome] = a2a_client.run_task,
                     cancel_task: Callable[..., bool] = a2a_client.cancel_task) -> PythonAgentTool:
-    tool_spec = {"name": spec.tool, "description": _describe(spec, card), "inputSchema": {"json": INPUT_SCHEMA}}
+    schema = {**INPUT_SCHEMA, "properties": {**INPUT_SCHEMA["properties"], **{
+        name: {"type": kind, "description": text} for name, kind, text in spec.fields}}}
+    tool_spec = {"name": spec.tool, "description": _describe(spec, card), "inputSchema": {"json": schema}}
 
     def call(tool_use: dict, **_: Any) -> dict:
         return _delegate(tool_use, spec, token, scope, run_task, cancel_task)

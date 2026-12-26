@@ -151,6 +151,11 @@ def test_no_permission_no_tool():
     assert BILLING.tool == "ask_billing_specialist"  # the default name for any other specialist
     spec = tools[0].tool_spec
     assert "Issues refunds." in spec["description"] and spec["inputSchema"]["json"]["required"] == ["request"]
+    typed = Specialist("refunds-specialist", REFUNDS.url, fields=(("order_id", "string", "The order."),))
+    found = discover([typed], "alice", "t", CardCache(60), timeout=1, fetch=Cards({("t", REFUNDS.url): ok()}))
+    schema = build_delegation_tools(found, "t", DelegationScope(LIMITS))[0].tool_spec["inputSchema"]["json"]
+    assert schema["properties"]["order_id"] == {"type": "string", "description": "The order."}
+    assert schema["required"] == ["request"]
 
 
 def test_the_model_is_offered_only_the_specialists_this_user_may_see():

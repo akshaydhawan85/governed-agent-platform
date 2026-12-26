@@ -152,6 +152,7 @@ def facts_from(payload: Any, source: str) -> list[dict]:
         found += [("approved", False), ("reason", payload.get("reason"))]
     if isinstance(payload.get("refund"), dict):
         r = payload["refund"]
+        found += [("approved", True)] if payload.get("approved") is True else []
         found += [("refund id", r.get("refund_id")), ("order", r.get("order_id")), ("amount", f"{r['amount']:.2f}")]
     if isinstance(payload.get("order"), dict):
         o = payload["order"]

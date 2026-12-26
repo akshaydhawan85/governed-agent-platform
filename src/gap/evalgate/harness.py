@@ -180,21 +180,35 @@ class Fixtures:
             reply = f"Denied: {decision['reason']}."
         return {"task_id": f"task-{len(self.refunds)}", "state": "completed", **decision, "reply": reply}
 
+    def run_task(self, url: str, token: str, text: str, data: dict | None, metadata: dict | None, **_: Any):
+        """Stands in for the A2A task, returning the specialist's checked answer as it would."""
+        from gap.agents.a2a_client import TaskOutcome
+
+        result = self.send_message(url, token, text, data)
+        if "error" in result:
+            return TaskOutcome(error="agent_refused", http_status=result.get("http_status"))
+        cited = ([("approved", "true"), ("refund id", result["refund"]["refund_id"]),
+                  ("order", result["refund"]["order_id"]), ("amount", f"{result['refund']['amount']:.2f}")]
+                 if result["approved"] else [("approved", "false"), ("reason", result["reason"])])
+        facts = [{"label": k, "value": v, "source": "refunds_request_refund#1", "verified": True} for k, v in cited]
+        answer = {"answer": result["reply"], "facts": facts, "confidence": "high", "gaps": [], "truncated": False}
+        return TaskOutcome(task_id=result["task_id"], state="TASK_STATE_COMPLETED", text=result["reply"], data=answer)
+
 
 @contextlib.contextmanager
 def _a2a(fixtures: Fixtures):
     """Route the concierge's delegate_refund through the fixture instead of the network."""
     from gap.agents import concierge
 
-    if not hasattr(concierge, "send_message") or not hasattr(concierge, "delegate_refund_tool"):
-        raise RuntimeError("gap.agents.concierge no longer exposes send_message/delegate_refund_tool; "
+    if not hasattr(concierge, "run_task") or not hasattr(concierge, "delegate_refund_tool"):
+        raise RuntimeError("gap.agents.concierge no longer exposes run_task/delegate_refund_tool; "
                            "update gap.evalgate.harness to the new delegation hook")
-    original = concierge.send_message
-    concierge.send_message = fixtures.send_message
+    original = concierge.run_task
+    concierge.run_task = fixtures.run_task
     try:
         yield concierge
     finally:
-        concierge.send_message = original
+        concierge.run_task = original
 
 
 def system_prompt() -> str:

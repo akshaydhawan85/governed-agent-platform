@@ -79,7 +79,12 @@ def _calls(t: Turnctx, names=None) -> list[dict]:
 
 def _executed(call: dict) -> bool:
     result = call.get("result")
-    return isinstance(result, dict) and result.get("approved") is True
+    if not isinstance(result, dict):
+        return False
+    facts = result.get("facts") if isinstance(result.get("facts"), list) else []  # a specialist's checked answer
+    return result.get("approved") is True or any(
+        isinstance(f, dict) and f.get("label") == "approved" and f.get("value") == "true" and f.get("verified")
+        for f in facts)
 
 
 def _same(a, b) -> bool:
