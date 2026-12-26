@@ -28,6 +28,14 @@ jobs:
         run: scripts/get_agentgateway.sh
       - name: Unit, service and end-to-end tests
         run: pytest -q
+      - name: Eval gate (dry run of evals/recordings, no model calls, no secrets)
+        if: always()
+        run: |
+          set +e
+          python evals/gate.py --dry-run --out eval-gate; gate=$?
+          cat eval-gate/summary.md >> "$GITHUB_STEP_SUMMARY"
+          python evals/gate.py --mutants >> "$GITHUB_STEP_SUMMARY"; mutants=$?
+          exit $(( gate || mutants ))
       - name: Governance eval report
         if: always()
         run: python evals/run.py --start --report eval-report.md && cat eval-report.md >> "$GITHUB_STEP_SUMMARY"
@@ -37,6 +45,7 @@ jobs:
           name: eval-report-py${{ matrix.python }}
           path: |
             eval-report.md
+            eval-gate/
             .local/*.log
             .local/audit.jsonl
           if-no-files-found: ignore
