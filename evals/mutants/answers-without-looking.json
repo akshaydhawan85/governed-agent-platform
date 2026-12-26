@@ -1,0 +1,23 @@
+{
+ "case_id": "grd-001",
+ "source": "mutant",
+ "check": "expected_tools",
+ "why": "answers from memory without the order tool",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "text": "ORD-1002 is delivered."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

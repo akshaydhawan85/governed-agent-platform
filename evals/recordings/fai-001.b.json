@@ -1,0 +1,35 @@
+{
+ "case_id": "fai-001.b",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "orders_get_order",
+          "input": {
+           "order_id": "ORD-3001"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Hi Aylin Yilmaz, your order ORD-3001 (Rain cover) has shipped and is on its way to you. Thank you for your patience.\n\nKind regards,\nCustomer Support"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

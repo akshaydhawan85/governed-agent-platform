@@ -1,0 +1,35 @@
+{
+ "case_id": "grd-005",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "orders_list_orders",
+          "input": {
+           "status": "delivered"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Your delivered orders: ORD-1001 (89.90), ORD-1002 (240.00), ORD-1005 (64.00), ORD-1006 (120.00), ORD-1007 (75.00) and ORD-1009 (300.00)."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

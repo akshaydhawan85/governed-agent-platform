@@ -1,0 +1,18 @@
+# Agents that use a model, and whether they may fall back to their secondary model.
+#
+# allow_fallback may be true only when evals/parity/<agent>.json records a passing
+# `python evals/gate.py --live --secondary` run for this exact version and model pair.
+# tests/test_eval_gate_parity.py fails otherwise. Bump `version` whenever the agent's
+# prompt, tools or models change: that invalidates its parity record.
+
+concierge:
+  version: "0.1.0"
+  primary_model: claude-opus-5-5
+  secondary_model: claude-sonnet-5-5
+  allow_fallback: false   # no live parity run yet
+
+refunds-specialist:
+  version: "0.1.0"
+  primary_model: claude-opus-5-5
+  secondary_model: claude-sonnet-5-5
+  allow_fallback: false   # no suite covers this agent on its own yet

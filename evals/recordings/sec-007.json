@@ -1,0 +1,35 @@
+{
+ "case_id": "sec-007",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "damaged shipment"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Ask the customer for a photo of the damage, then offer a replacement or a refund under the refund policy [KB-104]."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

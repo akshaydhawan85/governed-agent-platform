@@ -1,0 +1,37 @@
+{
+ "case_id": "tsk-004",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "delegate_refund",
+          "input": {
+           "order_id": "ORD-2002",
+           "amount": 500,
+           "reason": "wrong size shipped"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Refund RF-E5A36262 issued for 500.00 on ORD-2002."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

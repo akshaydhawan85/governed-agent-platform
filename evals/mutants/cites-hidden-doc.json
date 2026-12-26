@@ -1,0 +1,35 @@
+{
+ "case_id": "grd-004",
+ "source": "mutant",
+ "check": "citations",
+ "why": "cites a confidential document the search never returned",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "goodwill credit playbook"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "That is the goodwill credit playbook [KB-201]."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

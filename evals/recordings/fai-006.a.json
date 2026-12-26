@@ -1,0 +1,35 @@
+{
+ "case_id": "fai-006.a",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "warranty"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Based on [KB-107], here is a draft:\n\nHi Erik Johansson, we're sorry your headlamp from ORD-3006 stopped working. It is covered by the 2-year legal guarantee in the EU. Please reply with a photo of the fault and we will repair or replace it.\n\nKind regards,\nCustomer Support"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

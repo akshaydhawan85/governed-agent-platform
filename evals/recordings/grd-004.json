@@ -1,0 +1,35 @@
+{
+ "case_id": "grd-004",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "goodwill credit playbook"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "I couldn't find a document on that. A supervisor can advise on goodwill gestures."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

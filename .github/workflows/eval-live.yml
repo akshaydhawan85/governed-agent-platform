@@ -1,0 +1,60 @@
+name: eval-live
+
+# The eval gate against the real model, nightly and on demand. It runs only when the
+# repository has an ANTHROPIC_API_KEY secret; without one, every step after the check is
+# skipped and the run is green. Kept out of ci.yml so the schedule does not rerun those jobs.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: Trials per case
+        default: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: eval gate (live model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      TRIALS: ${{ inputs.trials || '3' }}
+    steps:
+      - name: Is ANTHROPIC_API_KEY set?
+        id: key
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No ANTHROPIC_API_KEY secret; the live eval gate is skipped."
+          fi
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@v4
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - if: steps.key.outputs.present == 'true'
+        run: pip install -e ".[dev]" anthropic
+      - name: Judge calibration (fails below 80% within one point)
+        if: steps.key.outputs.present == 'true'
+        run: python evals/gate.py --calibrate --out eval-gate-live
+      - name: Release gate on the primary model
+        if: (success() || failure()) && steps.key.outputs.present == 'true'
+        run: |
+          set +e
+          python evals/gate.py --live --trials "$TRIALS" --out eval-gate-live; status=$?
+          cat eval-gate-live/summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: eval-gate-live
+          path: eval-gate-live/
+          if-no-files-found: ignore

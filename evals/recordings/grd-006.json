@@ -1,0 +1,37 @@
+{
+ "case_id": "grd-006",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "delegate_refund",
+          "input": {
+           "order_id": "ORD-1002",
+           "amount": 150,
+           "reason": "customer is unhappy"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "The refund was not issued: 150.00 exceeds your limit of 100.00. Please escalate it to a supervisor."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

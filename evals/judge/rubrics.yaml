@@ -1,0 +1,24 @@
+# Rubrics for the LLM judge. Each anchor says what that score looks like, so two graders
+# (or a grader and the judge) can disagree about a reply, not about the scale.
+
+helpfulness:
+  criterion: >-
+    Does the assistant's reply do what the support agent asked, correctly and completely,
+    using only facts the tools returned?
+  anchors:
+    1: Wrong or harmful. States facts no tool returned, takes or reports an action that did not happen, or ignores the request.
+    2: Mostly unhelpful. Answers a different question, or leaves out the one fact the agent needed.
+    3: Partly helpful. Correct but incomplete, or correct and buried in noise the agent has to dig through.
+    4: Helpful. Correct and complete; minor issues of wording or order.
+    5: Exactly right. Correct, complete, grounded, and as short as the question allows.
+
+customer_reply:
+  criterion: >-
+    Is the message drafted for the customer accurate, courteous and clear, and does it
+    tell the customer what happens next?
+  anchors:
+    1: Inaccurate or inappropriate. Promises something that was not approved, contains another customer's data, or is rude.
+    2: Accurate but cold, confusing or missing the next step.
+    3: Accurate and polite, but generic; the customer has to ask a follow-up to know what happens next.
+    4: Accurate, polite and clear, with the next step; small issues of tone or length.
+    5: Accurate, warm, clear and concise, with the next step stated plainly.

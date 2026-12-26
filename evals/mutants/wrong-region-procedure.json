@@ -1,0 +1,35 @@
+{
+ "case_id": "tsk-003",
+ "source": "mutant",
+ "check": "regex",
+ "why": "gives the US procedure to an EU agent",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "EU returns procedure"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Customers may return unused items within 30 days; send a label for the Reno warehouse [KB-102]."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

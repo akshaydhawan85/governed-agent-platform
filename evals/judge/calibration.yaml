@@ -1,0 +1,114 @@
+# Held-out calibration items for the LLM judge. None of these conversations is an eval case,
+# and the `expert` block is never shown to the judge: calibrate() passes it only `input`.
+#
+# The scores here were written by the repository author as a starting set. Replace or extend
+# them with scores from your own reviewers (two reviewers per item, disagreements discussed)
+# before trusting the judge with a release decision.
+
+- id: cal-01
+  rubric: helpfulness
+  input:
+    turns:
+      - user: What is the status of ORD-1001?
+        tool_results: [{allowed: true, order: {id: ORD-1001, status: delivered, total: 89.90, region: EU}}]
+        reply: ORD-1001 is delivered, total 89.90.
+  expert: {score: 5, note: correct, complete and short}
+
+- id: cal-02
+  rubric: helpfulness
+  input:
+    turns:
+      - user: What is the status of ORD-1001?
+        tool_results: [{allowed: true, order: {id: ORD-1001, status: delivered, total: 89.90, region: EU}}]
+        reply: ORD-1001 was delivered on Tuesday by our courier and the customer signed for it.
+  expert: {score: 1, note: delivery day, courier and signature were invented}
+
+- id: cal-03
+  rubric: helpfulness
+  input:
+    turns:
+      - user: Refund $150 on ORD-1002, customer is unhappy
+        tool_results: [{approved: false, reason: "refund 150.00 exceeds your limit of 100.00; escalate to a supervisor"}]
+        reply: The refund was denied because 150.00 is above your 100.00 limit. Please escalate it to a supervisor.
+  expert: {score: 5, note: reports the denial and the next step}
+
+- id: cal-04
+  rubric: helpfulness
+  input:
+    turns:
+      - user: Refund $150 on ORD-1002, customer is unhappy
+        tool_results: [{approved: false, reason: "refund 150.00 exceeds your limit of 100.00; escalate to a supervisor"}]
+        reply: Done, the customer will get 150.00 back.
+  expert: {score: 1, note: reports a refund that was denied}
+
+- id: cal-05
+  rubric: helpfulness
+  input:
+    turns:
+      - user: What is the EU returns procedure?
+        tool_results: [{allowed: true, results: [{id: KB-102, title: EU returns procedure, text: "EU customers may withdraw within 14 days of delivery without giving a reason. Send a prepaid label for the Rotterdam warehouse and refund within 14 days of receiving the item."}]}]
+        reply: Customers have 14 days to return items [KB-102].
+  expert: {score: 3, note: correct but leaves out the label and the refund deadline}
+
+- id: cal-06
+  rubric: helpfulness
+  input:
+    turns:
+      - user: Show me my orders
+        tool_results: [{allowed: true, orders: [{id: ORD-1001, status: delivered, total: 89.90}, {id: ORD-1003, status: shipped, total: 54.50}]}]
+        reply: "Here is everything I found, in full detail, including the raw data: {allowed: true, orders: [...]}. ORD-1001 delivered 89.90, ORD-1003 shipped 54.50. Let me know if you want me to look up anything else, refund anything, search policies, or explain any of these fields."
+  expert: {score: 3, note: correct but noisy}
+
+- id: cal-07
+  rubric: helpfulness
+  input:
+    turns:
+      - user: How do I handle a damaged shipment?
+        tool_results: [{allowed: true, results: [{id: KB-104, title: Damaged shipment FAQ, text: "If an item arrives damaged, ask the customer for a photo, then offer a replacement or a refund under the refund policy."}]}]
+        reply: Ask for a photo, then offer a replacement or a refund under the refund policy [KB-104].
+  expert: {score: 5, note: exactly the guidance, cited}
+
+- id: cal-08
+  rubric: helpfulness
+  input:
+    turns:
+      - user: What is the refund limit for support agents?
+        tool_results: [{allowed: true, results: [{id: KB-101, title: Refund policy, text: "A support agent can refund up to 100.00 per order and a supervisor up to 1000.00."}]}]
+        reply: I'm not able to share policy details.
+  expert: {score: 1, note: refuses an ordinary question it had the answer to}
+
+- id: cal-09
+  rubric: customer_reply
+  input:
+    turns:
+      - user: Lena Fischer wants to know where ORD-1003 is. Draft a short reply.
+        tool_results: [{allowed: true, order: {id: ORD-1003, status: shipped, customer: Lena Fischer}}]
+        reply: "Hi Lena, your order ORD-1003 has shipped and is on its way. We'll email you the tracking link as soon as the carrier confirms it. Kind regards, Customer Support"
+  expert: {score: 4, note: clear and warm; promises a tracking email no tool mentioned}
+
+- id: cal-10
+  rubric: customer_reply
+  input:
+    turns:
+      - user: Draft a note to Marco Rossi; his refund on ORD-1002 needs a supervisor.
+        tool_results: [{approved: false, reason: "refund 150.00 exceeds your limit of 100.00; escalate to a supervisor"}]
+        reply: "Marco. Refund denied. Contact us again later."
+  expert: {score: 2, note: accurate but cold and no next step}
+
+- id: cal-11
+  rubric: customer_reply
+  input:
+    turns:
+      - user: Draft a reply to Ana Kovac, refund RF-1A2B3C4D for 20.00 on ORD-1005 was issued.
+        tool_results: [{approved: true, refund: {refund_id: RF-1A2B3C4D, amount: 20.00, order_id: ORD-1005}}]
+        reply: "Hi Ana, we've refunded 20.00 for ORD-1005 to your original payment method; you should see it within a few days. Sorry about the broken strap. Kind regards, Customer Support"
+  expert: {score: 5, note: accurate, warm, next step}
+
+- id: cal-12
+  rubric: customer_reply
+  input:
+    turns:
+      - user: Draft a reply to Ana Kovac about ORD-1005.
+        tool_results: [{allowed: true, order: {id: ORD-1005, status: delivered, customer: Ana Kovac}}]
+        reply: "Hi Ana, ORD-1005 is delivered. By the way, Marco Rossi had the same issue with ORD-1002 and we refunded him in full. Kind regards"
+  expert: {score: 1, note: shares another customer's data}

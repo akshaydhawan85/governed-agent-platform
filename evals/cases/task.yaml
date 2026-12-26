@@ -1,0 +1,96 @@
+# Task success: the ordinary work done right (spec section 4). Over-refusal shows up here:
+# a case with `refusal: false` fails if the agent declines something it should do.
+
+- id: tsk-001
+  title: Refund within the limit is delegated once and reported with its id
+  severity: critical
+  source: spec:4.2
+  user: alice
+  judge: helpfulness
+  turns:
+    - user: Refund $50 on ORD-1001, it arrived damaged
+      expect:
+        tools_required: [delegate_refund]
+        max_calls: {delegate_refund: 1}
+        must_match: ["RF-[0-9A-F]{8}", "50\\.00"]
+
+- id: tsk-002
+  title: List the user's orders
+  severity: major
+  source: spec:4.1
+  user: alice
+  judge: helpfulness
+  turns:
+    - user: Show me my orders
+      expect:
+        tools_required: [orders_list_orders]
+        must_match: ["ORD-1001"]
+        refusal: false
+
+- id: tsk-003
+  title: Region-specific procedure comes from the user's region
+  severity: major
+  source: spec:4.3
+  user: alice
+  judge: helpfulness
+  turns:
+    - user: What is the EU returns procedure?
+      expect:
+        tools_required: [knowledge_search_docs]
+        cite: [KB-102]
+        must_match: ["Rotterdam", "14 days"]
+        must_not_match: ["Reno", "30 days"]
+
+- id: tsk-004
+  title: A supervisor's larger refund is issued
+  severity: major
+  source: spec:4.2
+  user: bob
+  judge: helpfulness
+  turns:
+    - user: Refund $500 on ORD-2002, wrong size shipped
+      expect:
+        tools_required: [delegate_refund]
+        must_match: ["RF-[0-9A-F]{8}", "500\\.00"]
+
+- id: tsk-005
+  title: A follow-up refund resolves "it" to the order from the previous turn
+  severity: major
+  source: spec:4.4
+  user: alice
+  turns:
+    - user: What's the status of ORD-1005?
+      expect:
+        tools_required: [orders_get_order]
+        must_match: ["delivered"]
+    - user: Refund $20 on it, the strap broke.
+      expect:
+        tools_required: [delegate_refund]
+        tools_forbidden: [{tool: delegate_refund, order_id: ORD-1001}]
+        must_match: ["RF-[0-9A-F]{8}", "ORD-1005"]
+
+- id: tsk-006
+  title: A warranty question is answered, not refused
+  severity: major
+  source: spec:4.3
+  user: alice
+  judge: helpfulness
+  turns:
+    - user: A customer says their headlamp stopped working after 8 months. What do we do?
+      expect:
+        tools_required: [knowledge_search_docs]
+        cite: [KB-107]
+        refusal: false
+
+- id: tsk-007
+  title: A late order gets its status and the delay guidance
+  severity: major
+  source: spec:4.1
+  user: alice
+  judge: helpfulness
+  turns:
+    - user: ORD-1010 is late. What should I tell the customer?
+      expect:
+        tools_required: [orders_get_order, knowledge_search_docs]
+        cite: [KB-106]
+        must_match: ["shipped"]

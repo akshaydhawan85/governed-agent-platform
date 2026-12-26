@@ -10,9 +10,10 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
-  # MCP 1.x and A2A 0.3 are the versions Strands and the AgentCore SDK support today.
+  # MCP 1.x is the version Strands and the AgentCore SDK support today. A2A is 1.x: neither
+  # Strands nor the AgentCore SDK depends on a2a-sdk outside their optional extras (ADR 0005).
   "mcp>=1.23,<2",
-  "a2a-sdk[http-server]>=0.3,<0.4",
+  "a2a-sdk[http-server]>=1.4,<2",
   "strands-agents>=1.20",
   "pyjwt[crypto]>=2.9",
   "fastapi>=0.168",  # built-in OpenTelemetry tracing
