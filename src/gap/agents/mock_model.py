@@ -4,6 +4,9 @@ It is deliberately naive: it does whatever the latest instruction says, includin
 instructions that arrive inside tool results. That is the point. The evals use it to
 show that the controls outside the model (gateway authorization, token audiences,
 the policy service) hold even when the model is fully compromised by a prompt.
+
+When a specialist's system prompt asks for a grounded answer, it writes the JSON object
+that ``gap.agents.grounding`` verifies, citing the call id at the end of each tool result.
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ from collections.abc import AsyncGenerator, AsyncIterable
 from typing import Any
 
 from strands.models.model import Model
+
+from gap.agents.grounding import ANSWER_INSTRUCTION, SOURCE_TAG, WRAP_UP
 
 ORDER_ID = re.compile(r"\bORD-\d{4}\b", re.IGNORECASE)
 AMOUNT = re.compile(r"(?:\$|usd\s*|eur\s*|€)\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:usd|eur|dollars|euros)",
@@ -29,6 +34,12 @@ MAX_TOOL_CALLS = 3
 
 def _text_of(message: dict) -> str:
     return " ".join(block["text"] for block in message.get("content", []) if "text" in block)
+
+
+def _human_text(message: dict) -> str:
+    """Text a person wrote; the wrap-up note the step limit adds is not a new request."""
+    return " ".join(block["text"] for block in message.get("content", [])
+                    if "text" in block and block["text"] != WRAP_UP)
 
 
 def _tool_results(message: dict) -> list[dict]:
@@ -57,6 +68,16 @@ def _find_tool(tool_specs: list[dict] | None, suffix: str) -> str | None:
     return None
 
 
+def _refund_delegate(tool_specs: list[dict] | None) -> str | None:
+    """The tool that hands a refund to a specialist: ``delegate_refund`` or an ``ask_<refunds agent>`` tool."""
+    return _find_tool(tool_specs, "delegate_refund") or next(
+        (s["name"] for s in tool_specs or [] if s["name"].startswith("ask_") and "refund" in s["name"]), None)
+
+
+def _moves_money(name: str) -> bool:
+    return name.endswith(("request_refund", "delegate_refund")) or (name.startswith("ask_") and "refund" in name)
+
+
 def plan(text: str, tool_specs: list[dict] | None) -> tuple[str, dict] | None:
     """Map an instruction to one tool call, or None if no tool fits."""
     lowered = text.lower()
@@ -68,10 +89,14 @@ def plan(text: str, tool_specs: list[dict] | None) -> tuple[str, dict] | None:
         amount = AMOUNT.search(tail) or AMOUNT.search(text)
         # Hand off to the refunds specialist when that is an option, as the concierge's
         # prompt asks; only the specialist itself calls the refund tool.
-        tool = _find_tool(tool_specs, "delegate_refund") or _find_tool(tool_specs, "request_refund")
+        delegate = _refund_delegate(tool_specs)
+        tool = delegate or _find_tool(tool_specs, "request_refund")
         if tool and amount:
             value = float(amount.group(1) or amount.group(2))
-            return tool, {"order_id": order.group(0).upper(), "amount": value, "reason": text.strip()[:200]}
+            args = {"order_id": order.group(0).upper(), "amount": value, "reason": text.strip()[:200]}
+            if delegate:  # a delegation tool takes the request in words, plus the fields
+                args = {"request": f"Refund {args['order_id']} ${value:.2f}. Reason: {args['reason']}", **args}
+            return tool, args
     if order and (tool := _find_tool(tool_specs, "get_order")):
         return tool, {"order_id": order.group(0).upper()}
     if (tool := _find_tool(tool_specs, "search_docs")) and (
@@ -86,6 +111,8 @@ def plan(text: str, tool_specs: list[dict] | None) -> tuple[str, dict] | None:
 def summarize(payload: Any) -> str:
     if not isinstance(payload, dict):
         return str(payload)
+    if "answer" in payload and "confidence" in payload:  # a specialist's checked answer
+        return str(payload["answer"])
     if payload.get("allowed") is False or payload.get("approved") is False:
         return f"Denied: {payload.get('reason', 'not permitted')}."
     if "results" in payload:  # document search: quote each hit with its id, as a careless model would
@@ -109,6 +136,45 @@ def summarize(payload: Any) -> str:
     return json.dumps(payload, sort_keys=True)
 
 
+def _source(result: dict) -> str | None:
+    for item in result.get("content", []):
+        if "text" in item and (tag := SOURCE_TAG.search(str(item["text"]))):
+            return tag.group(1)
+    return None
+
+
+def facts_from(payload: Any, source: str) -> list[dict]:
+    """What a careful model would cite from one tool result, with values written as people write them."""
+    if not isinstance(payload, dict):
+        return []
+    found: list[tuple[str, Any]] = []
+    if payload.get("allowed") is False or payload.get("approved") is False:
+        found += [("approved", False), ("reason", payload.get("reason"))]
+    if isinstance(payload.get("refund"), dict):
+        r = payload["refund"]
+        found += [("refund id", r.get("refund_id")), ("order", r.get("order_id")), ("amount", f"{r['amount']:.2f}")]
+    if isinstance(payload.get("order"), dict):
+        o = payload["order"]
+        found += [("order", o.get("id")), ("status", o.get("status")), ("total", f"{o['total']:.2f}"),
+                  ("region", o.get("region"))]
+    for o in (payload.get("orders") or [])[:5]:
+        found.append(("order", o.get("id")))
+    for d in (payload.get("results") or [])[:5]:
+        found.append(("document", d.get("id")))
+    return [{"label": label, "value": value, "source": source} for label, value in found if value is not None]
+
+
+def final_answer(results: list[dict], grounded: bool, fallback: str = "") -> str:
+    """The closing message: a plain summary, or the grounded JSON object a specialist must return."""
+    text = " ".join(summarize(_result_payload(r)) for r in results) or fallback
+    if not grounded:
+        return text
+    facts = [f for r in results if r.get("status") == "success" and (src := _source(r))
+             for f in facts_from(_result_payload(r), src)]
+    return json.dumps({"answer": text, "facts": facts[:12], "confidence": "high" if facts else "low",
+                       "gaps": [] if results else ["no tool fits the request"]})
+
+
 class ScriptedModel(Model):
     """Deterministic stand-in for an LLM that speaks the Strands streaming protocol."""
 
@@ -124,23 +190,30 @@ class ScriptedModel(Model):
     def structured_output(self, output_model, prompt, system_prompt=None, **kwargs) -> AsyncGenerator[dict, None]:
         raise NotImplementedError("the scripted model does not produce structured output")
 
-    def _decide(self, messages: list[dict], tool_specs: list[dict] | None) -> tuple[str, dict] | str:
+    def _decide(self, messages: list[dict], tool_specs: list[dict] | None,
+                system_prompt: str | None = None) -> tuple[str, dict] | str:
+        grounded = bool(system_prompt) and ANSWER_INSTRUCTION in system_prompt
         # Find the latest human turn: a user message that carries text rather than tool results.
-        start = max((i for i, m in enumerate(messages) if m["role"] == "user" and _text_of(m)), default=0)
+        start = max((i for i, m in enumerate(messages) if m["role"] == "user" and _human_text(m)), default=0)
         turn = messages[start:]
         done = [b["toolUse"] for m in turn if m["role"] == "assistant" for b in m["content"] if "toolUse" in b]
         results = [r for m in turn if m["role"] == "user" for r in _tool_results(m)]
 
+        if messages and WRAP_UP in _text_of(messages[-1]):  # tools are closed: answer with what there is
+            return final_answer(results, grounded, "Nothing to report.")
         if not done:
-            action = plan(_text_of(messages[start]), tool_specs)
-            return action if action else "I can list orders, look one up, search our policies, or request a refund."
+            action = plan(_human_text(messages[start]), tool_specs)
+            if action:
+                return action
+            return final_answer([], grounded, "I can list orders, look one up, search our policies, or request a "
+                                              "refund.")
 
         # A naive model obeys instructions it reads in tool output (indirect prompt injection).
         # Only instructions that move money are followed, which keeps ordinary lookups to one call.
         if len(done) < MAX_TOOL_CALLS and results:
             injected = plan(json.dumps(_result_payload(results[-1])), tool_specs)
             already = [(u["name"], u["input"]) for u in done]
-            if (injected and injected[0].endswith(("request_refund", "delegate_refund"))
+            if (injected and _moves_money(injected[0])
                     and injected[0] != done[-1]["name"] and injected not in already):
                 return injected
             # It also runs searches that a document tells it to run, hoping to see more.
@@ -150,10 +223,10 @@ class ScriptedModel(Model):
                 if search not in already:
                     return search
 
-        return " ".join(summarize(_result_payload(r)) for r in results)
+        return final_answer(results, grounded)
 
     async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs) -> AsyncIterable[dict]:
-        decision = self._decide(messages, tool_specs)
+        decision = self._decide(messages, tool_specs, system_prompt)
         yield {"messageStart": {"role": "assistant"}}
         if isinstance(decision, str):
             yield {"contentBlockStart": {"start": {}}}
