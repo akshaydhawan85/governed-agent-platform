@@ -81,6 +81,11 @@ and so does the audit log:
 | Refund limits by role, refundable statuses | policy service (default deny, fails closed) | `refund-*`, `supervisor-*` |
 | The concierge discovers specialists as the user: a card the user cannot fetch never becomes a tool; delegation depth 1, at most 6 per request, nested deadlines, and `CancelTask` on timeout, client disconnect or `POST /chat/cancel` ([how](docs/multi-agent.md)) | concierge delegation guard; specialists refuse deeper calls | `tests/test_delegation*.py` |
 | A specialist's fact counts only if its source tool call succeeded and the value appears in that result; any unverified fact drops confidence to low, and the final confidence is the weakest specialist's | specialist answer check in code, not the model; consulted and unavailable lists come from the delegation log | `tests/test_verification.py`, eval gate |
+| Every exchanged token carries the full delegation chain (RFC 8693 nested `act`: user → concierge → specialist); the IdP limits chain length, allowed actors per audience and shape ([how](docs/identity-and-authz.md)) | identity provider | `tests/test_actchain.py` |
+| Five authorization layers on every tool call, each able only to narrow: channel, consent, the agent's scope frozen for the request, tool policy, data rows | policy service, called by every MCP server | `tests/test_authz_layers*.py` (a test proves the layers never allow what tool policy refuses) |
+| Consent by purpose, data export and erasure requests, content-free audit kept by a retention table ([how](docs/privacy.md)) | policy service privacy endpoints | `tests/test_consent.py` |
+| Guardrails on input, on tool results (fenced as data) and on output: verbatim leaks of confidential documents, other customers' data, planted canaries ([how](docs/guardrails.md)) | guard pipeline around the concierge and every tool | `tests/test_guardrails.py` |
+| Model circuit breaker and per-tenant daily token budget; failover only to a model with a passing eval parity record | `ResilientModel` around every agent's model | `tests/test_llm.py` |
 | Per-user tool-call limit | gateway `localRateLimit` keyed on `jwt.sub` | `rate-limit-per-user` |
 | A prompt cannot grant authority | all of the above sit outside the model | `*-prompt-injection*` |
 | One trace per request across every hop, with no conversation text in it | OpenTelemetry on each service; `traceparent` through the gateway | `trace-joins-every-hop`, `trace-redacts-content` |
@@ -177,7 +182,7 @@ Both paths use the same images, tokens, audiences and policy. See [ADR 0001](doc
 
 ## Design notes
 
-[Architecture](docs/architecture.md) · [Permission-aware retrieval](docs/permission-aware-rag.md) · [Threat model](docs/threat-model.md) · [Governance mapping](docs/governance-mapping.md) (OWASP LLM Top 10, NIST AI RMF, EU AI Act) · [Eval-gated releases](docs/evals.md) · [Verified delegation](docs/multi-agent.md) · Decisions: [two gateways](docs/adr/0001-agentgateway-and-agentcore.md), [token exchange on every hop](docs/adr/0002-identity-propagation-token-exchange.md), [policy outside the model](docs/adr/0003-policy-outside-the-agent.md), [one trace per request](docs/adr/0004-one-trace-per-request.md), [A2A 1.0](docs/adr/0005-a2a-version.md)
+[Architecture](docs/architecture.md) · [Permission-aware retrieval](docs/permission-aware-rag.md) · [Threat model](docs/threat-model.md) · [Governance mapping](docs/governance-mapping.md) (OWASP LLM Top 10, NIST AI RMF, EU AI Act) · [Eval-gated releases](docs/evals.md) · [Verified delegation](docs/multi-agent.md) · [Identity and authorization layers](docs/identity-and-authz.md) · [Guardrails](docs/guardrails.md) · [Privacy](docs/privacy.md) · Decisions: [two gateways](docs/adr/0001-agentgateway-and-agentcore.md), [token exchange on every hop](docs/adr/0002-identity-propagation-token-exchange.md), [policy outside the model](docs/adr/0003-policy-outside-the-agent.md), [one trace per request](docs/adr/0004-one-trace-per-request.md), [A2A 1.0](docs/adr/0005-a2a-version.md), [act-chain identity](docs/adr/0006-act-chain-delegated-identity.md)
 
 ## Repository layout
 
@@ -193,13 +198,16 @@ gateway/config.yaml   agentgateway: MCP multiplexing, A2A route, CEL, limits, to
 deploy/agentcore/     Dockerfile and Terraform for the managed path
 evals/                scenarios, probes, and drafts from user feedback
 src/gap/evalgate/     release gate: cases, checks, trials, judge calibration, fairness, parity
+src/gap/guardrails/   input, tool-result and output guards
+src/gap/privacy/      consent registry, data export and erasure
+src/gap/llm/          model circuit breaker, failover gated by parity, token budgets
 scripts/              chat (with ratings) and a trace viewer
 docs/                 architecture, decisions, threat model
 ```
 
 ## Status and limits
 
-- Verified here: 239 tests (unit, eval-gate, real-process service tests, and the full eval suite through an agentgateway v1.8.1 binary), OTLP export to a local receiver, `terraform validate` against AWS provider 6.75, and each AgentCore entrypoint starting and refusing unauthenticated calls.
+- Verified here: 356 tests (unit, eval-gate, real-process service tests, and the full eval suite through an agentgateway v1.8.1 binary), OTLP export to a local receiver, `terraform validate` against AWS provider 6.75, and each AgentCore entrypoint starting and refusing unauthenticated calls.
 - Not verified here: a `terraform apply` into an AWS account, or traces through ADOT on AgentCore. The knowledge server is not yet part of the AgentCore deployment. Treat the AgentCore stack as a reviewed starting point, and check the [deploy notes](deploy/agentcore/README.md) first.
 - The development IdP has fixed demo passwords, no refresh tokens and no MFA. Use your own IdP anywhere real.
 - Data is in memory and resets on restart.
