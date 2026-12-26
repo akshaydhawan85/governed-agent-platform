@@ -34,3 +34,29 @@ These are real limits of this repository, not hypothetical ones:
 - **Model output is not filtered.** The agent can repeat anything the user may see. Data loss prevention is out of scope.
 - **Cost controls** stop at the per-user tool-call limit. There are no model token budgets.
 - **On AgentCore**, the concierge is listed the refund tool and only the refunds server refuses it, and there is no per-user rate limit (see the [deploy notes](../deploy/agentcore/README.md)).
+
+## Hardening: delegated identity, layered authorization, privacy, guardrails, model resilience
+
+These rows extend the table above. Each control has its own page:
+[identity and authorization](identity-and-authz.md), [privacy](privacy.md) and
+[guardrails](guardrails.md).
+
+| # | Threat | Control | Tested by |
+|---|---|---|---|
+| T15 | A token with a forged delegation chain (signed, but not a path the exchange rules allow) | The IdP builds the chain itself and refuses `actor_token`. `DelegationPolicy` checks length, the actors allowed per audience, and shape; verifiers can apply the same rules | `tests/test_actchain.py` (forged chains, actor not allowed, chain too long) |
+| T16 | A new or compromised service inserts itself into the refund path | `ALLOWED_ACTORS` per audience: an actor that is not listed cannot appear in the chain, even if it can reach the gateway | `test_an_actor_not_allowed_for_the_audience_is_refused` |
+| T17 | A policy relaxation mid-session widens a running agent's tools | L3 freezes the agent's tools at session start; every layer can only narrow (`Grant.meet`) | `tests/test_authz_layers.py`, including the property test |
+| T18 | Data is used after the person withdrew consent | L2 checks consent on every call; a revoke is seen on the next call locally and within 2 s remotely | `test_consent_revoked_mid_session_*` |
+| T19 | Erasure leaves the person identifiable in logs, or destroys the evidence of decisions | Delete content, pseudonymise access logs and traces with an unlinkable token, retain content-free decision records | `tests/test_consent.py` |
+| T20 | Instructions hidden in a tool result steer the model | Result guard fences or strips instruction-like sentences and labels every result as data; policy still refuses the action | `test_an_obedient_model_cannot_act_on_an_instruction_the_guard_stripped`, `indirect-prompt-injection-from-tool-output` |
+| T21 | The reply pastes a confidential passage back verbatim to someone not cleared for it | Output guard n-gram match against protected documents, checked against the reader's `docs.read` clearance | `test_a_confidential_passage_pasted_back_verbatim_is_withheld` |
+| T22 | A person in crisis, or abuse, handled by the bot | Escalation rules end the turn with a handoff message and a `handoff` flag | `test_escalation_signals_hand_off_to_a_person` |
+| T23 | A model outage silently moves an agent onto a model that was never evaluated for it | Failover only if the parity record allows it for this agent version; otherwise `ModelUnavailable` | `test_breaker_open_and_no_parity_record_means_no_failover` |
+| T24 | Runaway model spend by one tenant | Daily token budget per tenant, alerts at 80% and 100%, then a fixed reply | `tests/test_llm.py` |
+
+Of the known gaps above, these are now narrowed:
+
+- **Model output is not filtered**: there is now an output guard. It is still a heuristic.
+- **Cost controls**: there is now a per-tenant daily token budget, kept per process.
+- **Traces and the feedback log hold personal data**: they now have retention periods, a purge
+  command and erasure.
