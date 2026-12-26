@@ -251,7 +251,8 @@ def handle(message: str, user_token: str, gateway_token: str, *, subject: str | 
     scope.start_watchdog()
     try:
         out = run_turn(message, gateway_token, system_prompt=SYSTEM_PROMPT, extra_tools=tools,
-                       model=GuardedModel(build_model(), cancel=scope.event, deadline=scope.deadline))
+                       model=GuardedModel(build_model(agent="concierge"), cancel=scope.event,
+                                          deadline=scope.deadline))
     finally:
         scope.close()
     return {**out, "request_id": scope.request_id, "answer": final_answer(out["reply"], scope)}

@@ -66,9 +66,10 @@ def run_turn(prompt: str, gateway_token: str, *, system_prompt: str, extra_tools
 
 
 def run_grounded_turn(prompt: str, gateway_token: str, *, system_prompt: str, cancel: threading.Event | None = None,
-                      deadline: float | None = None, budget: Budget | None = None) -> GroundedRun:
+                      deadline: float | None = None, budget: Budget | None = None,
+                      agent: str | None = None) -> GroundedRun:
     """A specialist's turn: the gateway's tools for this token, under a budget, with a checked answer."""
     with _gateway(gateway_token) as gateway:
-        return run_grounded(prompt, guard_tools(gateway.list_tools_sync()), model=build_model(),
+        return run_grounded(prompt, guard_tools(gateway.list_tools_sync()), model=build_model(agent=agent),
                             system_prompt=system_prompt,
                             budget=budget or Budget.from_env(), cancel=cancel, deadline=deadline)

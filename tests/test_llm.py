@@ -303,3 +303,42 @@ def test_tokens_cost_failovers_and_breaker_state_are_measured(monkeypatch):
     assert attrs["gap.llm.model"] == "model-b" and attrs["gap.llm.failover"] is True
     assert attrs["gap.llm.breaker.primary"] == "closed" and attrs["gap.llm.tokens.output"] == 500
     assert not any("hi" == v for v in attrs.values())  # the prompt is never recorded
+
+
+# ----------------------------------------------------------------- wiring
+def test_every_agent_model_from_the_factory_is_resilient(monkeypatch):
+    from gap.agents import models
+    from gap.agents.mock_model import ScriptedModel
+
+    monkeypatch.delenv("GAP_MODEL", raising=False)
+    model = models.build_model(agent="concierge")
+    assert isinstance(model, ResilientModel) and isinstance(model.primary.model, ScriptedModel)
+    assert (model.agent, model.version, model.primary.model_id, model.secondary) == ("concierge", "0.1.0",
+                                                                                      "scripted", None)
+    assert models.build_model(agent="refunds-specialist").version == "0.1.0"
+    assert isinstance(models.build_model(), ScriptedModel)  # without an agent: the bare model, as before
+    monkeypatch.setenv("GAP_LLM_RESILIENCE", "off")
+    assert isinstance(models.build_model(agent="concierge"), ScriptedModel)
+
+
+def test_the_claude_api_secondary_is_built_only_on_failover(monkeypatch, tmp_path):
+    from gap.agents import models
+
+    built: list = []
+
+    def fake_build(provider, model_id):
+        built.append(model_id)
+        return FakeModel(fail="before") if len(built) == 1 else FakeModel(f"from {model_id}")
+
+    monkeypatch.setattr(models, "_build", fake_build)
+    monkeypatch.setenv("GAP_PARITY_DIR", str(tmp_path / "parity"))  # no parity record
+    model = models.build_model("anthropic", agent="concierge")
+    assert (model.primary.model_id, model.secondary.model_id) == ("claude-opus-5-5", "claude-sonnet-5-5")
+    with pytest.raises(ModelUnavailable, match="no passing parity record"):
+        asyncio.run(collect(model))
+    assert built == [None]  # the secondary was never built
+    parity.write_record("concierge", "0.1.0", "claude-opus-5-5", "claude-sonnet-5-5", True, "run-1", "2026-12-01")
+    assert text_of(asyncio.run(collect(model))) == "from claude-sonnet-5-5" and built == [None, "claude-sonnet-5-5"]
+    assert models._secondary_id("bedrock", "concierge") is None  # Bedrock needs an inference profile
+    monkeypatch.setenv("GAP_SECONDARY_MODEL_ID", "profile-b")
+    assert models._secondary_id("bedrock", "concierge") == "profile-b"

@@ -6,7 +6,7 @@ is true for that agent version. See ``docs/guardrails.md`` (model resilience sec
 
 from gap.llm.breaker import BreakerConfig, CircuitBreaker, State
 from gap.llm.budget import Alert, BudgetExceeded, TokenBudget
-from gap.llm.resilient import ModelUnavailable, Price, ResilientModel, for_agent
+from gap.llm.resilient import ModelUnavailable, Price, ResilientModel, for_agent, wrap
 
 __all__ = ["Alert", "BreakerConfig", "BudgetExceeded", "CircuitBreaker", "ModelUnavailable", "Price",
-           "ResilientModel", "State", "TokenBudget", "for_agent"]
+           "ResilientModel", "State", "TokenBudget", "for_agent", "wrap"]

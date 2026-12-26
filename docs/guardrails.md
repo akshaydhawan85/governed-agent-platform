@@ -106,10 +106,28 @@ No prices are built in, because list prices change. `GAP_LLM_PRICES='{"model-id"
 API, which records nothing until a `MeterProvider` is configured. `gap.telemetry` sets up
 tracing only.
 
-`gap.llm.for_agent("concierge", primary, secondary)` reads the version and model ids from
-`evals/agents.yaml`. The agents do not use it yet. Wiring it in is one line per agent,
-for example in the concierge:
-`model=GuardedModel(for_agent("concierge", build_model(), secondary_model), ...)`.
+### Where it is wired
+
+`gap.agents.models.build_model(agent=...)` returns the agent's model wrapped in a
+`ResilientModel`. Both agents ask for it this way: the concierge in `concierge.handle`, and
+the refunds specialist through `runtime.run_grounded_turn(..., agent="refunds-specialist")`.
+So every model call of either agent goes through the breaker, the budget and the metrics.
+The agent's version comes from `evals/agents.yaml`, and the parity check uses it.
+
+| Provider (`GAP_MODEL`) | Primary | Secondary |
+|---|---|---|
+| `scripted` (default; tests and evals) | the scripted model, wrapped like any other | none: there is nothing to fail over to |
+| `anthropic` | `GAP_MODEL_ID`, else `claude-opus-5-5` | `GAP_SECONDARY_MODEL_ID`, else the agent's `secondary_model` from `evals/agents.yaml`. It is built only when a failover happens |
+| `bedrock` | `GAP_MODEL_ID` (an inference profile) | `GAP_SECONDARY_MODEL_ID` only: Bedrock needs a profile id |
+
+There is no parity record in `evals/parity/` today, so no agent ever fails over: when the
+primary's breaker is open, the call fails with `ModelUnavailable`.
+
+The scripted model is wrapped too. It reports zero tokens, so it never touches the budget,
+and the deterministic evals are unchanged. The eval gate's own `--live` and `--dry-run` runs
+build their recording and replay models directly, so they bypass the wrapper.
+`GAP_LLM_RESILIENCE=off` turns the wrapper off. The tenant is `GAP_TENANT` (default
+`default`), which gives one budget per deployment.
 
 ## Limits
 
@@ -123,3 +141,8 @@ for example in the concierge:
 - **Escalation is a reply and a flag**, not a ticket. The console must route `handoff` to a person.
 - **Budgets and breakers are per process.** Several replicas each keep their own. A shared
   counter (for example Redis) is needed for a hard limit.
+- **One tenant per deployment.** Tokens carry no tenant claim yet, so the wiring uses
+  `GAP_TENANT`. With a tenant claim, the call sites would pass `tenant=` from the token.
+- **Metrics need a MeterProvider.** `gap.telemetry` sets up tracing only. The span attributes
+  reach the traces, but the counters and gauges are not exported until a provider is
+  configured.

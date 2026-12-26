@@ -62,7 +62,7 @@ def agent_card() -> AgentCard:
 def run_refund(prompt: str, token: str, cancel: threading.Event, deadline: float) -> StructuredAnswer:
     gateway_token = exchange_token_sync(token, AUD_GATEWAY, CLIENT_ID, read_secret(CLIENT_ID))
     return run_grounded_turn(prompt, gateway_token, system_prompt=SYSTEM_PROMPT, cancel=cancel,
-                             deadline=deadline).answer
+                             deadline=deadline, agent=AUD_REFUNDS_AGENT).answer
 
 
 def create_app():

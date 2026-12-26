@@ -99,13 +99,19 @@ def shared_budget() -> TokenBudget:
 # ---------------------------------------------------------------- the model
 @dataclass
 class Leg:
-    model: Model
+    model: Model | Callable[[], Model]  # a factory is called on first use (a secondary may never be needed)
     model_id: str
     breaker: CircuitBreaker
 
+    def get(self) -> Model:
+        if not isinstance(self.model, Model):
+            self.model = self.model()
+        return self.model
+
 
 class ResilientModel(Model):
-    def __init__(self, primary: Model, secondary: Model | None, *, agent: str, version: str, primary_id: str,
+    def __init__(self, primary: Model, secondary: Model | Callable[[], Model] | None, *, agent: str, version: str,
+                 primary_id: str,
                  secondary_id: str | None = None, tenant: str = "default", budget: TokenBudget | None = None,
                  breakers: tuple[CircuitBreaker, CircuitBreaker | None] | None = None,
                  fallback_allowed: Callable[[str, str], bool] = parity.fallback_allowed,
@@ -180,7 +186,7 @@ class ResilientModel(Model):
         FAILOVERS.add(1, {"agent": self.agent, "from": self.primary.model_id, "to": leg.model_id})
         started = self.clock()
         try:
-            async for event in self._metered(leg, leg.model.stream(messages, tool_specs, system_prompt, **kwargs),
+            async for event in self._metered(leg, leg.get().stream(messages, tool_specs, system_prompt, **kwargs),
                                              span, failover=True):
                 yield event
             leg.breaker.record(True, self.clock() - started)
@@ -240,3 +246,20 @@ def for_agent(agent: str, primary: Model, secondary: Model | None = None, *, ten
     return ResilientModel(primary, secondary, agent=agent, version=str(config["version"]),
                           primary_id=config["primary_model"], secondary_id=config.get("secondary_model"),
                           tenant=tenant, **kwargs)
+
+
+def wrap(agent: str, primary: Model, *, primary_id: str, secondary: Model | Callable[[], Model] | None = None,
+         secondary_id: str | None = None, tenant: str | None = None) -> Model:
+    """What ``gap.agents.models.build_model(agent=...)`` returns: the agent's model, resilient.
+
+    The version comes from ``evals/agents.yaml``; an agent not listed there has no version a
+    parity record could match, so it never fails over. ``GAP_LLM_RESILIENCE=off`` returns
+    the model unwrapped. The tenant is ``GAP_TENANT`` (default ``default``): one budget per
+    deployment unless a caller passes its own.
+    """
+    if os.environ.get("GAP_LLM_RESILIENCE", "on").lower() == "off":
+        return primary
+    config = parity.agent_configs().get(agent) or {}
+    return ResilientModel(primary, secondary, agent=agent, version=str(config.get("version", "unlisted")),
+                          primary_id=primary_id, secondary_id=secondary_id if secondary is not None else None,
+                          tenant=tenant or os.environ.get("GAP_TENANT", "default"))
