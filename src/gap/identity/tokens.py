@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import httpx
 import jwt
 
+from gap import telemetry
 from gap.settings import settings
 
 TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"  # noqa: S105 - OAuth URN
@@ -98,7 +99,7 @@ async def exchange_token(subject_token: str, audience: str, client_id: str, clie
     """Swap a token we received for one addressed to ``audience``, on behalf of the same user."""
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(settings.token_url, data=_exchange_form(subject_token, audience, scope),
-                                 auth=(client_id, client_secret))
+                                 auth=(client_id, client_secret), headers=telemetry.inject())
     return _exchange_result(resp, audience)
 
 
@@ -106,5 +107,5 @@ def exchange_token_sync(subject_token: str, audience: str, client_id: str, clien
                         scope: str | None = None) -> str:
     """Blocking twin of :func:`exchange_token` for code that runs in a worker thread."""
     resp = httpx.post(settings.token_url, data=_exchange_form(subject_token, audience, scope),
-                      auth=(client_id, client_secret), timeout=5.0)
+                      auth=(client_id, client_secret), headers=telemetry.inject(), timeout=5.0)
     return _exchange_result(resp, audience)

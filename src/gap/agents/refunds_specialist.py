@@ -28,9 +28,11 @@ from a2a.types import (
     TextPart,
 )
 from a2a.utils import new_agent_text_message
+from opentelemetry import trace
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
+from gap import telemetry
 from gap.agents.runtime import run_turn
 from gap.identity.tokens import InvalidToken, TokenVerifier, bearer_token, exchange_token_sync
 from gap.settings import AUD_GATEWAY, AUD_REFUNDS_AGENT, read_secret, settings
@@ -76,11 +78,12 @@ class RefundsExecutor(AgentExecutor):
         headers = context.call_context.state.get("headers", {}) if context.call_context else {}
         token = bearer_token(headers)
         try:
-            self.verifier.verify(token)
+            who = self.verifier.verify(token)
         except InvalidToken:
             await updater.requires_auth(new_agent_text_message("A valid token for this agent is required."), final=True)
             return
 
+        telemetry.set_identity(trace.get_current_span(), who)
         await updater.start_work()
         try:
             gateway_token = await asyncio.to_thread(
@@ -121,9 +124,11 @@ class RequireBearer(BaseHTTPMiddleware):
 
 
 def create_app():
+    telemetry.setup("refunds-agent", start_traces=False)
     handler = DefaultRequestHandler(agent_executor=RefundsExecutor(), task_store=InMemoryTaskStore())
     app = A2AStarletteApplication(agent_card=agent_card(), http_handler=handler).build()
     app.add_middleware(RequireBearer, verifier=TokenVerifier(AUD_REFUNDS_AGENT))
+    app.add_middleware(telemetry.TraceMiddleware)  # outermost, so refused calls are traced too
     app.add_route("/healthz", lambda request: JSONResponse({"ok": True}), methods=["GET"])
     return app
 

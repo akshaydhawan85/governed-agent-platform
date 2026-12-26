@@ -40,6 +40,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from gap import telemetry
 from gap.settings import (
     AUD_CONCIERGE,
     AUD_GATEWAY,
@@ -132,7 +133,9 @@ def create_app(clients: dict[str, str] | None = None, issuer: str | None = None)
     jwk = {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": kid,
            "n": _b64url_uint(public.n), "e": _b64url_uint(public.e)}
 
-    app = FastAPI(title="Development identity provider", docs_url=None, redoc_url=None)
+    telemetry.setup("idp", start_traces=False)
+    app = FastAPI(title="Development identity provider", docs_url=None, redoc_url=None,
+                  telemetry=telemetry.fastapi_options())
 
     def sign(claims: dict) -> str:
         return jwt.encode(claims, key, algorithm="RS256", headers={"kid": kid})

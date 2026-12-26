@@ -29,7 +29,7 @@ The framework has four functions. The [Generative AI Profile](https://doi.org/10
 |---|---|---|---|
 | Govern | Policies, accountability and a culture of managing AI risk | Decisions recorded as ADRs; access rules kept as code in [`policies.yaml`](../src/gap/policy/policies.yaml) and versioned in Git | Named owners, an AI system inventory, an approval process for new agents and tools |
 | Map | Context, intended use and the risks that follow | [Architecture](architecture.md), the [threat model](threat-model.md) and its list of known gaps | An impact assessment for the people affected (customers, support staff) |
-| Measure | Testing and tracking of the risks found | Unit tests and governance evals run in CI on every push | Production monitoring and answer-quality metrics |
+| Measure | Testing and tracking of the risks found | Unit tests and governance evals run in CI on every push; a trace per request with each policy decision on it; user ratings that become draft eval cases | Answer-quality metrics, and dashboards and alerts built on the traces |
 | Manage | Prioritising, responding to and recovering from risks | Fail-closed policy client (T11), escalation above a user's limit (T4), per-user rate limits (T10), an audit log of decisions | An incident runbook; tamper-evident, retained audit storage |
 
 ## EU AI Act
@@ -45,14 +45,14 @@ The Act sorts AI systems by risk: prohibited practices, high-risk systems (Annex
 | Art. 9 Risk management | Threat model, evals in CI | A documented risk process across the whole lifecycle |
 | Art. 10 Data governance | Not applicable: no training data | Data governance for any training, fine-tuning or evaluation data |
 | Art. 11 Technical documentation | Architecture, ADRs, threat model | The full Annex IV contents |
-| Art. 12 Record-keeping | A JSON Lines audit log of tool calls and policy decisions | Retention rules and tamper-evident storage |
+| Art. 12 Record-keeping | A JSON Lines audit log of tool calls and policy decisions, each linked to the request's trace | Retention rules and tamper-evident storage |
 | Art. 13 Transparency to deployers | README with the limits written down | Formal instructions for use |
 | Art. 14 Human oversight | Over-limit refunds are refused with an instruction to escalate | A reviewer workflow to approve, override or stop the agent |
 | Art. 15 Accuracy, robustness and cybersecurity | Prompt-injection evals, signature and audience checks on every token, fail-closed policy | Accuracy metrics and robustness testing beyond the scripted model |
 
 ## The biggest gaps, in order
 
-1. **No answer-quality evals** (LLM09, NIST Measure, Art. 15). The evals check what the agent did, not whether what it said was true.
+1. **No answer-quality evals** (LLM09, NIST Measure, Art. 15). The evals check what the agent did, not whether what it said was true. User feedback now produces draft cases, but nothing scores answers yet.
 2. **Audit log is not tamper-evident** (NIST Manage, Art. 12). Ship it to append-only storage with a retention rule.
 3. **No model token budgets** (LLM10). Only tool calls are rate-limited.
 4. **No output filtering** (LLM02). The agent can repeat anything the user is allowed to see.

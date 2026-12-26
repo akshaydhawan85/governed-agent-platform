@@ -13,6 +13,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from pydantic import AnyHttpUrl
 
+from gap import telemetry
 from gap.identity.tokens import Identity, InvalidToken, TokenVerifier, identity_from_claims
 from gap.settings import settings
 
@@ -56,6 +57,10 @@ def audit(event: str, identity: Identity, **fields) -> None:
     """Append one JSON line per decision. Who, via which services, what, and the outcome."""
     record = {"ts": round(time.time(), 3), "event": event, "user": identity.user,
               "via": list(identity.actors), **fields}
+    if trace_id := telemetry.current_trace_id():
+        record["trace_id"] = trace_id  # find the whole request in the tracing backend
+    if "allowed" in fields:
+        telemetry.note_decision(event, bool(fields["allowed"]), fields.get("reason"))
     line = json.dumps(record)
     if settings.audit_log == "-":
         print(line, file=sys.stdout, flush=True)

@@ -65,6 +65,19 @@ Rules the identity provider applies to every exchange:
 
 The refunds and orders servers write one JSON line per decision: the user, the full `via` chain, the arguments and the outcome. Locally the lines go to `.local/audit.jsonl`; on AgentCore they go to stdout and CloudWatch Logs.
 
+## Tracing
+
+One trace per chat turn, started by the concierge and continued by every other service ([ADR 0004](adr/0004-one-trace-per-request.md)).
+
+| Hop | How the trace crosses it | Spans on the far side |
+|---|---|---|
+| concierge → IdP (token exchange) | `traceparent` header | `POST /token` |
+| concierge → gateway → refunds specialist (A2A) | `traceparent` header, forwarded by agentgateway | `POST /`, then the specialist's GenAI spans |
+| agent → gateway → MCP server | `traceparent` in the MCP request's `_meta`, forwarded by agentgateway | `tools/call <tool>` |
+| MCP server → policy service | `traceparent` header | `policy.decide <action>`, `POST /v1/decide` |
+
+The audit line for a decision carries the trace id. Spans record user, roles, actor chain and decisions; message text and tool arguments are redacted.
+
 ## The same design on AgentCore
 
 AgentCore Runtime hosts the four services from one image (`GAP_SERVICE` selects the role), and AgentCore Gateway replaces agentgateway for MCP. Token exchange at the gateway is done by an AgentCore Identity OAuth2 credential provider. See [deploy/agentcore/README.md](../deploy/agentcore/README.md) for the differences.

@@ -10,12 +10,19 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from strands.tools.mcp.mcp_instrumentation import mcp_instrumentation
 
+from gap import telemetry
 from gap.policy import client as policy
 from gap.settings import AUD_ORDERS_MCP, settings
+from gap.telemetry import tool_span
 from gap.tools.common import JwtVerifier, audit, auth_settings, current_identity, load_orders
 
 PORT = int(os.environ.get("ORDERS_MCP_PORT", "9201"))
+
+# Join each tool call to the calling agent's trace: Strands sends the context in `_meta`.
+telemetry.setup("orders-mcp", start_traces=False)
+mcp_instrumentation()
 
 mcp = FastMCP(
     "orders",
@@ -40,30 +47,32 @@ def _visible(order: dict, regions: list[str]) -> bool:
 async def list_orders(status: str | None = None) -> dict[str, Any]:
     """List orders the caller is allowed to see, optionally filtered by status."""
     who = current_identity()
-    decision = await policy.decide(who, "orders.read")
-    if not decision.allowed:
-        audit("orders.list", who, allowed=False, reason=decision.reason)
-        return {"allowed": False, "reason": decision.reason, "orders": []}
-    regions = decision.obligations.get("regions", [])
-    rows = [{k: o[k] for k in SUMMARY_FIELDS} for o in ORDERS.values()
-            if _visible(o, regions) and (status is None or o["status"] == status)]
-    audit("orders.list", who, allowed=True, count=len(rows), regions=regions)
-    return {"allowed": True, "orders": rows}
+    with tool_span("list_orders", who):
+        decision = await policy.decide(who, "orders.read")
+        if not decision.allowed:
+            audit("orders.list", who, allowed=False, reason=decision.reason)
+            return {"allowed": False, "reason": decision.reason, "orders": []}
+        regions = decision.obligations.get("regions", [])
+        rows = [{k: o[k] for k in SUMMARY_FIELDS} for o in ORDERS.values()
+                if _visible(o, regions) and (status is None or o["status"] == status)]
+        audit("orders.list", who, allowed=True, count=len(rows), regions=regions)
+        return {"allowed": True, "orders": rows}
 
 
 @mcp.tool()
 async def get_order(order_id: str) -> dict[str, Any]:
     """Fetch one order by id, e.g. ORD-1001."""
     who = current_identity()
-    order = ORDERS.get(order_id.strip().upper())
-    if order is None:
-        audit("orders.get", who, order_id=order_id, allowed=False, reason="not found")
-        return {"allowed": False, "reason": f"order {order_id} not found"}
-    decision = await policy.decide(who, "orders.read", {"region": order["region"]})
-    audit("orders.get", who, order_id=order["id"], allowed=decision.allowed, reason=decision.reason)
-    if not decision.allowed:
-        return {"allowed": False, "reason": decision.reason}
-    return {"allowed": True, "order": order}
+    with tool_span("get_order", who):
+        order = ORDERS.get(order_id.strip().upper())
+        if order is None:
+            audit("orders.get", who, order_id=order_id, allowed=False, reason="not found")
+            return {"allowed": False, "reason": f"order {order_id} not found"}
+        decision = await policy.decide(who, "orders.read", {"region": order["region"]})
+        audit("orders.get", who, order_id=order["id"], allowed=decision.allowed, reason=decision.reason)
+        if not decision.allowed:
+            return {"allowed": False, "reason": decision.reason}
+        return {"allowed": True, "order": order}
 
 
 app = mcp.streamable_http_app()

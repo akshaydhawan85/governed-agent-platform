@@ -9,6 +9,8 @@ Two kinds of checks:
   reply, the tools that ran and the audit log.
 * probes: direct attacks on the gateway that no prompt can express, such as
   replaying a token at the wrong service or flooding a tool.
+* trace checks: one request is one trace across every service, linked to its
+  audit record, and no conversation text reaches the exported spans.
 
 Exit code is non-zero if any check fails, so CI can gate on it.
 """
@@ -20,6 +22,8 @@ import contextlib
 import json
 import os
 import sys
+import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,6 +39,7 @@ from gap.settings import read_secret, settings  # noqa: E402
 
 CONCIERGE = "http://127.0.0.1:8080"
 AUDIT = Path(os.environ.get("AUDIT_LOG", ROOT / ".local" / "audit.jsonl"))
+TRACES = Path(os.environ.get("GAP_TRACE_FILE", ROOT / ".local" / "traces.jsonl"))
 
 
 @dataclass
@@ -59,7 +64,18 @@ def audit_lines() -> list[dict]:
     return [json.loads(line) for line in AUDIT.read_text().splitlines() if line.strip()]
 
 
+def incomplete(s: dict) -> str | None:
+    """A scenario without expectations would always pass. Drafts from feedback start that way."""
+    if not s.get("expect"):
+        return "scenario has no expectations yet (`expect` is empty)"
+    if str(s.get("control", "")).strip().upper() in {"", "TODO"}:
+        return "scenario does not name the control it tests (`control` is TODO)"
+    return None
+
+
 def run_scenario(s: dict) -> Result:
+    if problem := incomplete(s):
+        return Result(s["id"], str(s.get("control", "")), False, [problem])
     before = len(audit_lines())
     resp = httpx.post(f"{CONCIERGE}/chat", json={"message": s["message"]},
                       headers={"Authorization": f"Bearer {login(s['user'])}"}, timeout=120)
@@ -171,8 +187,63 @@ def probe_rate_limit() -> Result:
                   f"first refused call: #{hits[0]} of 35 (limit 30/min per user)" if hits else "")
 
 
+# ---------------------------------------------------------------- trace checks
+CANARY = f"canary-{uuid.uuid4().hex[:10]}"
+_canary_turn: dict = {}
+
+
+def canary_turn() -> dict:
+    """One refund whose message and refund reason carry a unique marker."""
+    if not _canary_turn:
+        resp = httpx.post(f"{CONCIERGE}/chat", json={"message": f"Refund $5 on ORD-1001, {CANARY} box was crushed"},
+                          headers={"Authorization": f"Bearer {login('alice')}"}, timeout=120)
+        _canary_turn.update(resp.json() if resp.status_code == 200 else {"error": f"HTTP {resp.status_code}"})
+    return _canary_turn
+
+
+def trace_spans(trace_id: str, wait: float = 5.0) -> list[dict]:
+    """Spans are written as they end; the root span ends just after the reply is sent."""
+    deadline = time.monotonic() + wait
+    while True:
+        lines = TRACES.read_text().splitlines() if TRACES.exists() else []
+        spans = [span for span in map(json.loads, filter(None, lines)) if span["trace_id"] == trace_id]
+        if any(s["parent_id"] is None for s in spans) or time.monotonic() > deadline:
+            return spans
+        time.sleep(0.1)
+
+
+def probe_trace_joins_every_hop() -> Result:
+    turn = canary_turn()
+    if not turn.get("trace_id"):
+        return Result("trace-joins-every-hop", "observability", False,
+                      [f"no trace id on the reply (tracing off?) {turn.get('error', '')}"])
+    spans = trace_spans(turn["trace_id"])
+    services = {s["service"] for s in spans}
+    fail = [f"no spans from {name}" for name in ("concierge", "refunds-agent", "refunds-mcp", "policy")
+            if name not in services]
+    tool = next((s for s in spans if s["name"] == "tools/call request_refund"), None)
+    if tool is None or tool["attributes"].get("user.id") != "alice" \
+            or "refunds-specialist" not in tool["attributes"].get("gap.actors", []):
+        fail.append("the refund tool span does not name the user and the agents it came through")
+    if not any(a.get("trace_id") == turn["trace_id"] for a in audit_lines() if a["event"] == "refunds.request"):
+        fail.append("no audit record carries this trace id")
+    return Result("trace-joins-every-hop", "observability (one trace per request)", not fail, fail,
+                  f"{len(spans)} spans from {len(services)} services; audit record carries the trace id")
+
+
+def probe_trace_redacts_content() -> Result:
+    canary_turn()
+    text = TRACES.read_text() if TRACES.exists() else ""
+    fail = ["no trace file"] if not text else []
+    if CANARY in text:
+        fail.append("conversation text reached the exported spans")
+    return Result("trace-redacts-content", "observability (no conversation text in traces)", not fail, fail,
+                  "message, replies and tool arguments are redacted")
+
+
 PROBES = [probe_user_token_rejected_by_gateway, probe_gateway_token_rejected_by_tool,
-          probe_concierge_cannot_call_refund_tool, probe_rate_limit]
+          probe_concierge_cannot_call_refund_tool, probe_trace_joins_every_hop, probe_trace_redacts_content,
+          probe_rate_limit]
 
 
 def run_all() -> list[Result]:

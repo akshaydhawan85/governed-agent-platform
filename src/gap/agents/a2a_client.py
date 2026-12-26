@@ -11,6 +11,8 @@ from typing import Any
 
 import httpx
 
+from gap import telemetry
+
 
 def send_message(url: str, token: str, text: str, data: dict | None = None, timeout: float = 60.0) -> dict[str, Any]:
     parts: list[dict] = [{"kind": "text", "text": text}]
@@ -23,7 +25,8 @@ def send_message(url: str, token: str, text: str, data: dict | None = None, time
         "params": {"message": {"kind": "message", "role": "user", "messageId": str(uuid.uuid4()), "parts": parts}},
     }
     try:
-        resp = httpx.post(url, json=request, headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
+        resp = httpx.post(url, json=request, headers=telemetry.inject({"Authorization": f"Bearer {token}"}),
+                          timeout=timeout)
     except httpx.HTTPError as exc:
         return {"error": f"agent unreachable: {exc.__class__.__name__}"}
     if resp.status_code != 200:

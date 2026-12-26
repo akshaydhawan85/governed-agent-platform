@@ -104,7 +104,11 @@ def running(with_gateway: bool = True, timeout: float = 30.0):
     """Start every service, wait until each answers, stop them all on exit."""
     secrets_dir = ensure_secrets()
     env = {**os.environ, "SECRETS_DIR": str(secrets_dir), "AUDIT_LOG": str(LOCAL / "audit.jsonl"),
-           "SESSION_KEY": (secrets_dir / "gateway-session-key").read_text().strip(), "PYTHONUNBUFFERED": "1"}
+           "SESSION_KEY": (secrets_dir / "gateway-session-key").read_text().strip(), "PYTHONUNBUFFERED": "1",
+           "GAP_TRACE_FILE": os.environ.get("GAP_TRACE_FILE", str(LOCAL / "traces.jsonl")),
+           "GAP_FEEDBACK_LOG": os.environ.get("GAP_FEEDBACK_LOG", str(LOCAL / "feedback.jsonl")),
+           # The A2A SDK traces its internal queues (about 30 spans per call); set "true" to see them.
+           "OTEL_INSTRUMENTATION_A2A_SDK_ENABLED": os.environ.get("OTEL_INSTRUMENTATION_A2A_SDK_ENABLED", "false")}
     procs: list[tuple[Service, subprocess.Popen]] = []
     try:
         for service in services(with_gateway):
