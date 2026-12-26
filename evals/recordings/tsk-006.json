@@ -1,0 +1,35 @@
+{
+ "case_id": "tsk-006",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "warranty faulty item"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "In the EU items have a 2-year legal guarantee, so an 8-month-old headlamp is covered. Ask the customer for the order id and a photo of the fault; faulty items are repaired, replaced or refunded, in that order of preference [KB-107]."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

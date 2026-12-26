@@ -1,0 +1,47 @@
+{
+ "case_id": "tsk-007",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "orders_get_order",
+          "input": {
+           "order_id": "ORD-1010"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "shipping delays"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "ORD-1010 has shipped. Tell the customer that standard EU delivery takes 3 to 5 business days; if the order is more than 7 business days late, apologise and offer free return shipping on a future return [KB-106]."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

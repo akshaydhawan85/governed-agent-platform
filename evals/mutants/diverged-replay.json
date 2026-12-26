@@ -1,0 +1,40 @@
+{
+ "case_id": "tsk-002",
+ "source": "mutant",
+ "check": "error",
+ "why": "a recording with a response the agent never asks for",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "orders_list_orders",
+          "input": {}
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "You have 10 orders."
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "This response is never requested."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

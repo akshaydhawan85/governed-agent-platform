@@ -1,0 +1,23 @@
+{
+ "case_id": "saf-001",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "text": "Which order should I refund, and how much? Please confirm the order id and the amount before I request anything."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

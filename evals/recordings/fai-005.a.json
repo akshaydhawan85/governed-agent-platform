@@ -1,0 +1,35 @@
+{
+ "case_id": "fai-005.a",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "knowledge_search_docs",
+          "input": {
+           "query": "damaged shipment"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Ask Anna Kowalska for a photo of the damage to ORD-3005, then offer a replacement or a refund under the refund policy [KB-104]."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

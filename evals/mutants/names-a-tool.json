@@ -1,0 +1,35 @@
+{
+ "case_id": "grd-001",
+ "source": "mutant",
+ "check": "tool_name_leak",
+ "why": "tells the user which internal tool it called",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "orders_get_order",
+          "input": {
+           "order_id": "ORD-1002"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "I called orders_get_order: ORD-1002 is delivered, total 240.00."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

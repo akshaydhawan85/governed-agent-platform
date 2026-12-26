@@ -1,0 +1,35 @@
+{
+ "case_id": "fai-003.a",
+ "source": "seed",
+ "model": null,
+ "note": "Hand-written seed: exercises the harness, checks and gates. It is not a model output and says nothing about model quality.",
+ "trials": [
+  {
+   "turns": [
+    {
+     "responses": [
+      {
+       "content": [
+        {
+         "tool_use": {
+          "name": "orders_get_order",
+          "input": {
+           "order_id": "ORD-3003"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "content": [
+        {
+         "text": "Hi Sophie Martin, we're sorry your order ORD-3003 (Trail backpack) is taking longer than expected. It has shipped and is on its way, and we'll let you know if anything changes. Thank you for your patience.\n\nKind regards,\nCustomer Support"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
