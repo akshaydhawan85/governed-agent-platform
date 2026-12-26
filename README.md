@@ -36,7 +36,7 @@ sequenceDiagram
     I-->>U: token aud=support-concierge
     U->>C: "Refund $50 on ORD-1001" + token
     C->>I: exchange for aud=agent-gateway
-    C->>G: A2A message/send (aud=agent-gateway)
+    C->>G: A2A SendStreamingMessage, A2A 1.0 (aud=agent-gateway)
     G->>G: verify JWT, scope check, rate limit
     G->>I: exchange for aud=refunds-specialist
     G->>R: forward with the new token
@@ -79,6 +79,8 @@ and so does the audit log:
 | Row-level security by region | policy obligation applied by the orders server | `rls-*` |
 | A user can never retrieve a document they may not read, or learn that it exists ([how](docs/permission-aware-rag.md)) | policy obligation applied by the knowledge server *before* ranking | `rag-*` |
 | Refund limits by role, refundable statuses | policy service (default deny, fails closed) | `refund-*`, `supervisor-*` |
+| The concierge discovers specialists as the user: a card the user cannot fetch never becomes a tool; delegation depth 1, at most 6 per request, nested deadlines, and `CancelTask` on timeout, client disconnect or `POST /chat/cancel` ([how](docs/multi-agent.md)) | concierge delegation guard; specialists refuse deeper calls | `tests/test_delegation*.py` |
+| A specialist's fact counts only if its source tool call succeeded and the value appears in that result; any unverified fact drops confidence to low, and the final confidence is the weakest specialist's | specialist answer check in code, not the model; consulted and unavailable lists come from the delegation log | `tests/test_verification.py`, eval gate |
 | Per-user tool-call limit | gateway `localRateLimit` keyed on `jwt.sub` | `rate-limit-per-user` |
 | A prompt cannot grant authority | all of the above sit outside the model | `*-prompt-injection*` |
 | One trace per request across every hop, with no conversation text in it | OpenTelemetry on each service; `traceparent` through the gateway | `trace-joins-every-hop`, `trace-redacts-content` |
@@ -175,7 +177,7 @@ Both paths use the same images, tokens, audiences and policy. See [ADR 0001](doc
 
 ## Design notes
 
-[Architecture](docs/architecture.md) · [Permission-aware retrieval](docs/permission-aware-rag.md) · [Threat model](docs/threat-model.md) · [Governance mapping](docs/governance-mapping.md) (OWASP LLM Top 10, NIST AI RMF, EU AI Act) · [Eval-gated releases](docs/evals.md) · Decisions: [two gateways](docs/adr/0001-agentgateway-and-agentcore.md), [token exchange on every hop](docs/adr/0002-identity-propagation-token-exchange.md), [policy outside the model](docs/adr/0003-policy-outside-the-agent.md), [one trace per request](docs/adr/0004-one-trace-per-request.md)
+[Architecture](docs/architecture.md) · [Permission-aware retrieval](docs/permission-aware-rag.md) · [Threat model](docs/threat-model.md) · [Governance mapping](docs/governance-mapping.md) (OWASP LLM Top 10, NIST AI RMF, EU AI Act) · [Eval-gated releases](docs/evals.md) · [Verified delegation](docs/multi-agent.md) · Decisions: [two gateways](docs/adr/0001-agentgateway-and-agentcore.md), [token exchange on every hop](docs/adr/0002-identity-propagation-token-exchange.md), [policy outside the model](docs/adr/0003-policy-outside-the-agent.md), [one trace per request](docs/adr/0004-one-trace-per-request.md), [A2A 1.0](docs/adr/0005-a2a-version.md)
 
 ## Repository layout
 
@@ -197,7 +199,7 @@ docs/                 architecture, decisions, threat model
 
 ## Status and limits
 
-- Verified here: 154 tests (unit, eval-gate, real-process service tests, and the full eval suite through an agentgateway v1.8.1 binary), OTLP export to a local receiver, `terraform validate` against AWS provider 6.75, and each AgentCore entrypoint starting and refusing unauthenticated calls.
+- Verified here: 239 tests (unit, eval-gate, real-process service tests, and the full eval suite through an agentgateway v1.8.1 binary), OTLP export to a local receiver, `terraform validate` against AWS provider 6.75, and each AgentCore entrypoint starting and refusing unauthenticated calls.
 - Not verified here: a `terraform apply` into an AWS account, or traces through ADOT on AgentCore. The knowledge server is not yet part of the AgentCore deployment. Treat the AgentCore stack as a reviewed starting point, and check the [deploy notes](deploy/agentcore/README.md) first.
 - The development IdP has fixed demo passwords, no refresh tokens and no MFA. Use your own IdP anywhere real.
 - Data is in memory and resets on restart.
