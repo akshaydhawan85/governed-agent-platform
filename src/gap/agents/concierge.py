@@ -42,6 +42,7 @@ from gap.agents.delegation import (
 from gap.agents.grounding import GuardedModel
 from gap.agents.models import build_model
 from gap.agents.runtime import run_turn
+from gap.guardrails.wiring import guarded
 from gap.identity.tokens import InvalidToken, TokenVerifier, bearer_token, exchange_token_sync
 from gap.settings import AUD_CONCIERGE, AUD_GATEWAY, read_secret, settings
 
@@ -230,6 +231,7 @@ def _append_feedback(record: dict) -> None:
         os.close(fd)
 
 
+@guarded(verify=lambda token: verifier().verify(token))  # input and output guards (docs/guardrails.md)
 def handle(message: str, user_token: str, gateway_token: str, *, subject: str | None = None,
            scope: DelegationScope | None = None) -> dict:
     """One concierge turn. Shared by the FastAPI app and the AgentCore entrypoint.

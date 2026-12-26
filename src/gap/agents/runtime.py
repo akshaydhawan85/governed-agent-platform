@@ -12,6 +12,7 @@ from strands.tools.mcp import MCPClient
 
 from gap.agents.grounding import Budget, GroundedRun, run_grounded
 from gap.agents.models import build_model
+from gap.guardrails.wiring import guard_tools
 from gap.settings import settings
 
 
@@ -56,7 +57,7 @@ def run_turn(prompt: str, gateway_token: str, *, system_prompt: str, extra_tools
     """
     with _gateway(gateway_token) as gateway:
         mcp_tools = gateway.list_tools_sync()
-        agent = Agent(model=model or build_model(), tools=[*mcp_tools, *(extra_tools or [])],
+        agent = Agent(model=model or build_model(), tools=guard_tools([*mcp_tools, *(extra_tools or [])]),
                       system_prompt=system_prompt, callback_handler=None)
         result = agent(prompt)
         return {"reply": str(result).strip(),
@@ -68,5 +69,6 @@ def run_grounded_turn(prompt: str, gateway_token: str, *, system_prompt: str, ca
                       deadline: float | None = None, budget: Budget | None = None) -> GroundedRun:
     """A specialist's turn: the gateway's tools for this token, under a budget, with a checked answer."""
     with _gateway(gateway_token) as gateway:
-        return run_grounded(prompt, gateway.list_tools_sync(), model=build_model(), system_prompt=system_prompt,
+        return run_grounded(prompt, guard_tools(gateway.list_tools_sync()), model=build_model(),
+                            system_prompt=system_prompt,
                             budget=budget or Budget.from_env(), cancel=cancel, deadline=deadline)
