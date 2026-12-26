@@ -81,7 +81,9 @@ jobs:
           wait_for localhost:9000/.well-known/agent-card.json
           wait_for localhost:8000/mcp
           curl -fsS localhost:8080/ping
-          curl -fsS localhost:9000/.well-known/agent-card.json | python3 -c "import json,sys; print(json.load(sys.stdin)['name'])"
+          curl -fsS localhost:9000/healthz
+          # The agent card is discovered per user, so without a token it must be refused
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:9000/.well-known/agent-card.json)" = 401
           # MCP without a token must be refused
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/mcp -H 'content-type: application/json' -d '{}')" = 401
       - if: failure()
