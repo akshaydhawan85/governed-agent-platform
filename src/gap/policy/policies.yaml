@@ -19,6 +19,40 @@ roles:
   auditor:
     orders.read:      { regions: all }
     docs.read:        { regions: all, classifications: [public, internal, audit] }
+  # A customer signed in to their own account: any region, but layer L5 below limits
+  # them to their own records. No demo user has this role.
+  customer:
+    orders.read:      { regions: all }
+    docs.read:        { regions: all, classifications: [public] }
 
 # Refunds are only allowed on orders in one of these states.
 refundable_statuses: [delivered, returned]
+
+# ------------------------------------------------------------ layered authorization
+# gap.policy.layers combines five layers, each of which can only narrow:
+#   L1 channel, L2 subject + consent, L3 agent scope frozen at session start,
+#   L4 the role rules above, L5 record-level rules (a customer sees only their own orders).
+# The three tables below feed L1 to L3.
+
+# Every tool: the scope a token needs for it (L2), the purpose the data subject must
+# not have refused (L2, see gap.privacy.consent), the action L4 decides, and whether its
+# records belong to one customer (L5) or are shared.
+tools:
+  orders.list_orders:     { scope: "orders:read",     action: orders.read,     purpose: order-history,     records: customer }
+  orders.get_order:       { scope: "orders:read",     action: orders.read,     purpose: order-history,     records: customer }
+  refunds.request_refund: { scope: "refunds:request", action: refunds.request, purpose: refund-processing, records: customer }
+  knowledge.search_docs:  { scope: "kb:read",         action: docs.read,                                  records: shared }
+
+# L1: what each sign-in channel offers, and the most sensitive documents it may show.
+channels:
+  support-console:
+    tools: [orders.list_orders, orders.get_order, refunds.request_refund, knowledge.search_docs]
+  customer-portal:
+    tools: [orders.list_orders, orders.get_order, knowledge.search_docs]
+    classifications: [public]
+
+# L3: the tools each agent may use. A session keeps the set it started with, so a later
+# addition here reaches new sessions only.
+agents:
+  support-concierge: [orders.list_orders, orders.get_order, knowledge.search_docs]
+  refunds-specialist: [refunds.request_refund, orders.get_order]
