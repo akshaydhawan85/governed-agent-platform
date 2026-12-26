@@ -208,7 +208,7 @@ def leak_window(length: int, words_: int = LEAK_WORDS, minimum: int = LEAK_MIN_W
 class LeakIndex:
     """N-gram fingerprints of documents that must not be copied out to someone not cleared for them."""
 
-    def __init__(self, docs: Iterable, classifications: Iterable[str] = ("confidential", "restricted"),
+    def __init__(self, docs: Iterable, classifications: Iterable[str] = ("confidential", "audit", "restricted"),
                  words_: int = LEAK_WORDS, minimum: int = LEAK_MIN_WORDS):
         keep = set(classifications)
         self.docs: list[Protected] = []
