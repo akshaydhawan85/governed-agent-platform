@@ -22,7 +22,7 @@ sequenceDiagram
     U->>C: "Refund $50 on ORD-1001" + token
     C->>G: GET agent card (Alice's gateway token)
     G->>S: same, token exchanged for aud=refunds-specialist
-    S-->>C: card (cached 60 s for Alice only; a 401/403 is never cached)
+    S-->>C: card (cached 60 s for Alice only, a 401 or 403 is never cached)
     Note over C: one tool per card Alice may see,<br/>built for this request only
     C->>C: model calls delegate_refund (1 of 6 allowed)
     C->>G: SendStreamingMessage, metadata {depth: 1, deadlineMs}
