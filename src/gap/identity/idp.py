@@ -17,10 +17,16 @@ Token exchange rules, which are the point of the exercise:
    narrower ``scope`` may be requested; a wider one is refused.
 4. Every hop is recorded in a nested ``act`` claim, so the last service in the
    chain can see the full delegation path (user -> agent -> gateway -> tool).
+   The chain is checked before it is extended (``gap.identity.actchain``): its length,
+   the actors allowed for the requested audience, and that it is a path these rules
+   could have produced. A caller cannot name its own actor: ``actor_token`` is refused.
 5. The exchanged token never outlives the token it came from.
 
-Not for production: there is no consent, no refresh tokens, no MFA and the
-demo users have fixed passwords.
+Every exchange, allowed or refused, writes one audit record with the actor ids of the
+chain and nothing else.
+
+Not for production: there are no refresh tokens and no MFA, and the demo users have
+fixed passwords.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import os
 import time
 import uuid
@@ -41,16 +48,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from gap import telemetry
-from gap.settings import (
-    AUD_CONCIERGE,
-    AUD_GATEWAY,
-    AUD_KNOWLEDGE_MCP,
-    AUD_ORDERS_MCP,
-    AUD_REFUNDS_AGENT,
-    AUD_REFUNDS_MCP,
-    read_secret,
-    settings,
-)
+from gap.identity.actchain import DEFAULT_POLICY, EXCHANGE, MAX_ACTORS, ActChain, ChainError, DelegationPolicy
+from gap.privacy import audit
+from gap.settings import AUD_CONCIERGE, read_secret, settings
 
 TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"  # noqa: S105 - OAuth URN
 ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"  # noqa: S105 - OAuth URN
@@ -58,7 +58,9 @@ JWT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"  # noqa: S105 - OAuth UR
 
 USER_TOKEN_TTL = 15 * 60
 EXCHANGED_TOKEN_TTL = 5 * 60
-MAX_DELEGATION_DEPTH = 5
+MAX_DELEGATION_DEPTH = MAX_ACTORS
+# Audience of the consent and data-subject-request endpoints on the policy service.
+AUD_PRIVACY = "privacy-api"
 
 # Demo users. Passwords are fixed on purpose: this IdP only runs locally.
 DEMO_USERS = {
@@ -85,17 +87,18 @@ DEMO_USERS = {
     },
 }
 
-# Public client used by the demo console to sign users in.
+# Public client used by the demo console to sign users in. It may ask for a token for
+# the concierge (the default) or for the privacy endpoints (RFC 8707 ``resource``).
 CONSOLE_CLIENT = "support-console"
+CONSOLE_AUDIENCES = (AUD_CONCIERGE, AUD_PRIVACY)
 
 # Which audiences each confidential client may request through token exchange.
-EXCHANGE_POLICY: dict[str, set[str]] = {
-    AUD_CONCIERGE: {AUD_GATEWAY},
-    AUD_REFUNDS_AGENT: {AUD_GATEWAY},
-    AUD_GATEWAY: {AUD_ORDERS_MCP, AUD_REFUNDS_MCP, AUD_KNOWLEDGE_MCP, AUD_REFUNDS_AGENT},
-}
+EXCHANGE_POLICY: dict[str, frozenset[str]] = EXCHANGE
 
 USER_CLAIMS = ("name", "roles", "region")
+# Copied unchanged from the subject token on every exchange. ``channel`` is the client the
+# user signed in through, so services far down the chain still know where a request began.
+COPIED_CLAIMS = (*USER_CLAIMS, "channel")
 
 
 class OAuthError(Exception):
@@ -115,20 +118,20 @@ def _b64url_uint(n: int) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def _depth(act: dict | None) -> int:
-    depth = 0
-    while isinstance(act, dict):
-        depth += 1
-        act = act.get("act")
-    return depth
+def create_app(clients: dict[str, str] | None = None, issuer: str | None = None, *,
+               delegation: DelegationPolicy | None = None, private_key: rsa.RSAPrivateKey | None = None,
+               audit_sink: audit.Sink | None = None) -> FastAPI:
+    """Build the IdP. ``clients`` maps confidential client ids to secrets.
 
-
-def create_app(clients: dict[str, str] | None = None, issuer: str | None = None) -> FastAPI:
-    """Build the IdP. ``clients`` maps confidential client ids to secrets."""
+    ``delegation`` replaces the default exchange and actor rules (tests use it to add a
+    client or shorten the chain limit); ``audit_sink`` receives each exchange record.
+    """
     issuer = issuer or settings.issuer
+    policy = delegation or DEFAULT_POLICY
     if clients is None:
-        clients = {cid: read_secret(cid) for cid in EXCHANGE_POLICY}
-    key = _load_or_create_key()
+        clients = {cid: read_secret(cid) for cid in policy.exchange}
+    record = audit_sink or audit.file_sink
+    key = private_key or _load_or_create_key()
     public = key.public_key().public_numbers()
     kid = hashlib.sha256(_b64url_uint(public.n).encode()).hexdigest()[:16]
     jwk = {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": kid,
@@ -167,48 +170,69 @@ def create_app(clients: dict[str, str] | None = None, issuer: str | None = None)
         user = DEMO_USERS.get(form.get("username", ""))
         if not user or not hmac.compare_digest(form.get("password", ""), user["password"]):
             raise OAuthError("invalid_grant", "invalid username or password")
+        audience = form.get("resource") or form.get("audience") or AUD_CONCIERGE
+        if audience not in CONSOLE_AUDIENCES:
+            raise OAuthError("invalid_target", f"the console may not sign in to '{audience}'")
         now = int(time.time())
-        claims = {"iss": issuer, "sub": form["username"], "aud": AUD_CONCIERGE, "iat": now,
+        claims = {"iss": issuer, "sub": form["username"], "aud": audience, "iat": now,
                   "exp": now + USER_TOKEN_TTL, "jti": uuid.uuid4().hex, "client_id": CONSOLE_CLIENT,
-                  "scope": user["scope"], **{k: user[k] for k in USER_CLAIMS}}
+                  "channel": CONSOLE_CLIENT, "scope": user["scope"], **{k: user[k] for k in USER_CLAIMS}}
         return {"access_token": sign(claims), "token_type": "Bearer", "expires_in": USER_TOKEN_TTL,
                 "scope": user["scope"]}
 
-    def token_exchange(client_id: str, form: dict[str, str], params: dict[str, list[str]]) -> dict:
+    def token_exchange(client_id: str, form: dict[str, str], params: dict[str, list[str]],
+                       seen: dict) -> dict:
         subject_token = form.get("subject_token")
         if not subject_token:
             raise OAuthError("invalid_request", "subject_token is required")
         if form.get("subject_token_type", ACCESS_TOKEN_TYPE) not in (ACCESS_TOKEN_TYPE, JWT_TOKEN_TYPE):
             raise OAuthError("invalid_request", "unsupported subject_token_type")
+        if form.get("actor_token") or form.get("actor_token_type"):
+            # The actor is always the authenticated client. Accepting a caller-supplied actor
+            # token would let a client write someone else's name into the chain.
+            raise OAuthError("invalid_request", "actor_token is not accepted; the actor is the authenticated client")
         audiences = params.get("audience", [])
         if len(audiences) != 1:
             raise OAuthError("invalid_target", "exactly one audience is required")
-        target = audiences[0]
-        if target not in EXCHANGE_POLICY.get(client_id, set()):
+        target = seen["audience"] = audiences[0]
+        if not policy.may_request(client_id, target):
             raise OAuthError("invalid_target", f"client '{client_id}' may not request audience '{target}'")
 
         subject = verify_own(subject_token)
+        seen["user"] = subject["sub"]
         subject_aud = subject["aud"] if isinstance(subject["aud"], list) else [subject["aud"]]
         if client_id not in subject_aud:
             raise OAuthError("invalid_grant", "only the audience of a token may exchange it")
-        if _depth(subject.get("act")) >= MAX_DELEGATION_DEPTH:
-            raise OAuthError("invalid_grant", "delegation chain too long")
+        try:
+            seen["chain"] = list(ActChain.from_claims(subject).actors)
+            chain = policy.extend(subject, client_id, target)
+        except ChainError as exc:
+            raise OAuthError("invalid_grant", str(exc)) from exc
+        seen["chain"] = list(chain.actors)
 
         granted = set(subject.get("scope", "").split())
         requested = set(form.get("scope", "").split()) or granted
         if not requested <= granted:
             raise OAuthError("invalid_scope", "requested scope exceeds the subject token's scope")
 
-        actor = {"sub": client_id}
-        if subject.get("act"):
-            actor["act"] = subject["act"]
         now = int(time.time())
         claims = {"iss": issuer, "sub": subject["sub"], "aud": target, "iat": now,
                   "exp": min(subject["exp"], now + EXCHANGED_TOKEN_TTL), "jti": uuid.uuid4().hex,
-                  "client_id": client_id, "scope": " ".join(sorted(requested)), "act": actor,
-                  **{k: subject[k] for k in USER_CLAIMS if k in subject}}
+                  "client_id": client_id, "scope": " ".join(sorted(requested)), "act": chain.to_claim(),
+                  **{k: subject[k] for k in COPIED_CLAIMS if k in subject}}
         return {"access_token": sign(claims), "issued_token_type": ACCESS_TOKEN_TYPE,
                 "token_type": "Bearer", "expires_in": claims["exp"] - now, "scope": claims["scope"]}
+
+    def audit_exchange(client_id: str, seen: dict, error: OAuthError | None) -> None:
+        """One record per exchange by an authenticated client: actor ids and the outcome, nothing else."""
+        entry = {"event": "idp.token_exchange", "user": seen.get("user"), "client": client_id,
+                 "audience": seen.get("audience"), "chain": seen.get("chain", []), "allowed": error is None}
+        if error is not None:
+            entry.update(error=error.error, reason=error.description[:200])
+        try:
+            record(entry)
+        except Exception:  # noqa: BLE001 - an audit failure must not turn into an outage of sign-in
+            logging.getLogger(__name__).exception("audit write failed")
 
     @app.post("/token")
     async def token(request: Request):
@@ -219,7 +243,14 @@ def create_app(clients: dict[str, str] | None = None, issuer: str | None = None)
             if grant == "password":
                 body = password_grant(form)
             elif grant == TOKEN_EXCHANGE:
-                body = token_exchange(authenticate_client(request, form), form, params)
+                client_id = authenticate_client(request, form)
+                seen: dict = {}
+                try:
+                    body = token_exchange(client_id, form, params, seen)
+                except OAuthError as err:
+                    audit_exchange(client_id, seen, err)
+                    raise
+                audit_exchange(client_id, seen, None)
             else:
                 raise OAuthError("unsupported_grant_type", f"grant_type '{grant}' is not supported")
         except OAuthError as err:

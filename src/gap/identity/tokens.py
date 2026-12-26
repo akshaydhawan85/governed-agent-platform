@@ -9,6 +9,7 @@ import httpx
 import jwt
 
 from gap import telemetry
+from gap.identity.actchain import ActChain, ChainError, DelegationPolicy
 from gap.settings import settings
 
 TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"  # noqa: S105 - OAuth URN
@@ -33,6 +34,16 @@ class Identity:
     @property
     def via(self) -> str:
         return " <- ".join(self.actors) if self.actors else "direct"
+
+    @property
+    def chain(self) -> ActChain:
+        """The full delegation path, oldest first: user, first actor, ..., current actor."""
+        return ActChain(self.user, tuple(reversed(self.actors)))
+
+    @property
+    def channel(self) -> str:
+        """The client the user signed in through (``support-console`` for the demo console)."""
+        return str(self.claims.get("channel") or self.claims.get("client_id") or "")
 
 
 def actor_chain(claims: Mapping) -> tuple[str, ...]:
@@ -61,11 +72,18 @@ def bearer_token(headers: Mapping[str, str]) -> str | None:
 
 
 class TokenVerifier:
-    """Verify RS256 tokens against the issuer's JWKS for one audience."""
+    """Verify RS256 tokens against the issuer's JWKS for one audience.
 
-    def __init__(self, audience: str, issuer: str | None = None, jwks_url: str | None = None):
+    With ``delegation``, the token's ``act`` chain must also pass the delegation rules
+    for this audience (length, allowed actors, shape), so a service does not have to
+    trust that the issuer applied them.
+    """
+
+    def __init__(self, audience: str, issuer: str | None = None, jwks_url: str | None = None,
+                 delegation: DelegationPolicy | None = None):
         self.audience = audience
         self.issuer = issuer or settings.issuer
+        self.delegation = delegation
         self._jwks = jwt.PyJWKClient(jwks_url or settings.jwks_url, cache_keys=True, lifespan=300)
 
     def verify(self, token: str | None) -> Identity:
@@ -77,7 +95,17 @@ class TokenVerifier:
                                 issuer=self.issuer, options={"require": ["exp", "iat", "iss", "aud", "sub"]})
         except (jwt.PyJWTError, jwt.PyJWKClientError) as exc:
             raise InvalidToken(str(exc)) from exc
-        return identity_from_claims(claims)
+        return check_delegation(claims, self.audience, self.delegation)
+
+
+def check_delegation(claims: Mapping, audience: str, delegation: DelegationPolicy | None) -> Identity:
+    """Build the identity, refusing a chain the delegation rules don't allow (when rules are given)."""
+    if delegation is not None:
+        try:
+            delegation.validate(claims, audience)
+        except ChainError as exc:
+            raise InvalidToken(f"delegation chain refused: {exc}") from exc
+    return identity_from_claims(claims)
 
 
 def _exchange_form(subject_token: str, audience: str, scope: str | None) -> dict[str, str]:
